@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { Server } from '../servers/entities/server.entity';
@@ -26,12 +26,24 @@ export class SystemBootstrapService implements OnModuleInit {
     @InjectRepository(ChannelMember)
     private readonly channelMemberRepo: Repository<ChannelMember>,
     private readonly serversService: ServersService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async onModuleInit(): Promise<void> {
     try {
       await this.ensureSystemData();
     } catch (error) {
+      if (this.isMissingTableError(error)) {
+        this.logger.warn('Detected missing database tables. Synchronizing schema and retrying bootstrap...');
+        try {
+          await this.dataSource.synchronize();
+          await this.ensureSystemData();
+          this.logger.log('Database schema synchronized and system defaults bootstrapped successfully');
+          return;
+        } catch (syncError) {
+          this.logger.error('Schema synchronization retry failed', syncError as Error);
+        }
+      }
       this.logger.error('Failed to bootstrap system defaults', error as Error);
     }
   }
@@ -202,5 +214,10 @@ export class SystemBootstrapService implements OnModuleInit {
     }
 
     return candidate;
+  }
+
+  private isMissingTableError(error: unknown): boolean {
+    const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    return message.includes('no such table') || message.includes('relation') && message.includes('does not exist');
   }
 }

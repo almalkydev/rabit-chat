@@ -21,6 +21,14 @@ import { EnvironmentConfig } from './config/environment.config';
 const isDev = process.env.NODE_ENV !== 'production';
 const logSqlQueries = process.env.LOG_SQL_QUERIES === 'true';
 
+function resolveDatabaseSync(config: ConfigService): boolean {
+  const raw = config.get<string>('DATABASE_SYNC');
+  if (typeof raw === 'string') {
+    return raw.toLowerCase() === 'true';
+  }
+  return isDev;
+}
+
 @Module({
   imports: [
     // Global config from .env
@@ -40,15 +48,18 @@ const logSqlQueries = process.env.LOG_SQL_QUERIES === 'true';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'better-sqlite3',
-        database: config.get<string>('DATABASE_PATH', './data/chat.db'),
-        entities: [join(__dirname, '**', '*.entity.{ts,js}')],
-        synchronize: isDev, // only sync in development
-        logging: logSqlQueries ? ['query', 'error'] : ['error'],
-        subscribers: [],
-        migrations: [],
-      }),
+      useFactory: (config: ConfigService) => {
+        const synchronize = resolveDatabaseSync(config);
+        return {
+          type: 'better-sqlite3',
+          database: config.get<string>('DATABASE_PATH', './data/chat.db'),
+          entities: [join(__dirname, '**', '*.entity.{ts,js}')],
+          synchronize,
+          logging: logSqlQueries ? ['query', 'error'] : ['error'],
+          subscribers: [],
+          migrations: [],
+        };
+      },
     }),
 
     // Rate limiting — configurable from environment
