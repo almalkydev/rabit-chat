@@ -14,6 +14,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { User } from '../users/entities/user.entity';
 import { SystemBootstrapService } from './bootstrap.service';
+import { ADMIN_EMAIL } from './auth.constants';
 
 const SALT_ROUNDS = 12;
 
@@ -59,8 +60,7 @@ export class AuthService {
     await this.systemBootstrapService.joinUserToSandbox(user.id);
 
     const token = this.signToken(user);
-    const { password: _, ...safe } = user as User & { password: string };
-    return { user: safe, token };
+    return { user: this.withAdminFlag(user), token };
   }
 
   /** Verify credentials and return a signed JWT. */
@@ -70,14 +70,23 @@ export class AuthService {
     const user = await this.usersService.findByEmail(dto.email);
     if (!user) throw new UnauthorizedException('Invalid email or password');
 
-    const ok = await bcrypt.compare(dto.password, user.password);
+    if (!user.password) {
+      throw new UnauthorizedException('This account does not use a password sign-in. Use Google sign-in instead.');
+    }
+
+    let ok = false;
+    try {
+      ok = await bcrypt.compare(dto.password, user.password);
+    } catch {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
     if (!ok) throw new UnauthorizedException('Invalid email or password');
 
     await this.usersService.setOnlineStatus(user.id, 'online');
 
     const token = this.signToken(user);
-    const { password: _, ...safe } = user;
-    return { user: safe, token };
+    return { user: this.withAdminFlag(user), token };
   }
 
   async googleAuth(idToken: string): Promise<{ user: Omit<User, 'password'>; token: string }> {
@@ -143,17 +152,24 @@ export class AuthService {
     await this.usersService.setOnlineStatus(user.id, 'online');
 
     const token = this.signToken(user);
-    const { password: _, ...safe } = user as User & { password: string };
-    return { user: safe, token };
+    return { user: this.withAdminFlag(user), token };
   }
 
   /** Return the authenticated user's full profile. */
-  async getProfile(userId: string): Promise<User> {
-    return this.usersService.findById(userId);
+  async getProfile(userId: string): Promise<User & { isSystemAdmin: boolean }> {
+    const user = await this.usersService.findById(userId);
+    return this.withAdminFlag(user);
   }
 
   private signToken(user: User): string {
     return this.jwtService.sign({ sub: user.id, email: user.email });
+  }
+
+  private withAdminFlag(user: User): User & { isSystemAdmin: boolean } {
+    return {
+      ...user,
+      isSystemAdmin: user.email === ADMIN_EMAIL,
+    };
   }
 
   private async getUniqueUsername(base: string): Promise<string> {
