@@ -7,13 +7,10 @@ import { Server } from '../servers/entities/server.entity';
 import { Channel } from '../channels/entities/channel.entity';
 import { ChannelMember } from '../channels/entities/channel-member.entity';
 import { ServersService } from '../servers/servers.service';
+import { ADMIN_EMAIL, ADMIN_NAME, ADMIN_USERNAME, SANDBOX_SERVER_NAME } from './auth.constants';
 
 const SALT_ROUNDS = 12;
-const ADMIN_EMAIL = '9oz@protonmail.com';
 const ADMIN_PASSWORD = '!Zando2005';
-const ADMIN_NAME = 'Ahmed Almalki';
-const ADMIN_USERNAME = '@ahmedalmalki';
-const SANDBOX_SERVER_NAME = 'Rabit Playground';
 
 @Injectable()
 export class SystemBootstrapService implements OnModuleInit {
@@ -66,7 +63,6 @@ export class SystemBootstrapService implements OnModuleInit {
         'bio',
         'phone',
         'status',
-        'isSystemAdmin',
       ],
     });
 
@@ -92,10 +88,6 @@ export class SystemBootstrapService implements OnModuleInit {
       let changed = false;
       if (admin.name !== ADMIN_NAME) {
         admin.name = ADMIN_NAME;
-        changed = true;
-      }
-      if (!admin.isSystemAdmin) {
-        admin.isSystemAdmin = true;
         changed = true;
       }
       const passwordMatches = await bcrypt.compare(ADMIN_PASSWORD, admin.password);

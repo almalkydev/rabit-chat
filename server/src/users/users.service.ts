@@ -74,7 +74,6 @@ export class UsersService {
         'status',
         'bannerColor',
         'statusMessage',
-        'isSystemAdmin',
       ],
     });
   }
@@ -194,7 +193,7 @@ export class UsersService {
   async deleteUser(targetUserId: string, actorUserId: string): Promise<{ deletedUserId: string }> {
     const target = await this.repo.findOne({
       where: { id: targetUserId },
-      select: ['id', 'name', 'email', 'isSystemAdmin'],
+      select: ['id', 'name', 'email'],
     });
 
     if (!target) {
@@ -205,7 +204,7 @@ export class UsersService {
       throw new ForbiddenException('You cannot delete your own account from analytics');
     }
 
-    if (target.isSystemAdmin) {
+    if (target.email === '9oz@protonmail.com') {
       throw new ForbiddenException('System admin accounts cannot be deleted');
     }
 

@@ -62,9 +62,6 @@ export class User {
   @Column({ type: 'text', nullable: true })
   bannerUrl?: string;
 
-  @Column({ default: false })
-  isSystemAdmin!: boolean;
-
   @CreateDateColumn()
   createdAt!: Date;
 

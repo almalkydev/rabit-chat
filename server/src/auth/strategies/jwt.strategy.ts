@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersService } from '../../users/users.service';
+import { ADMIN_EMAIL } from '../auth.constants';
 
 interface JwtPayload {
   sub: string;
@@ -33,7 +34,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: user.id,
       email: user.email,
       name: user.name,
-      isSystemAdmin: user.isSystemAdmin,
+      isSystemAdmin: user.email === ADMIN_EMAIL,
     };
   }
 }
