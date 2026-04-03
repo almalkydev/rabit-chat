@@ -41,6 +41,10 @@ export class ChannelsService {
         '(ch.serverId IS NULL OR EXISTS (SELECT 1 FROM server_members sm WHERE sm.serverId = ch.serverId AND sm.userId = :uid2))',
         { uid2: userId },
       )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM channel_members deny WHERE deny.channelId = ch.id AND deny.userId = :uid4 AND deny.canRead = :denyRead)',
+        { uid4: userId, denyRead: false },
+      )
       .orderBy('ch.name', 'ASC')
       .getMany();
   }
@@ -61,8 +65,13 @@ export class ChannelsService {
       }
     }
 
+    const directMembership = ch.members.find((m) => m.userId === userId);
+    if (directMembership && !directMembership.canRead) {
+      throw new ForbiddenException('You do not have permission to view this channel');
+    }
+
     if (ch.type === 'private') {
-      const isMember = ch.members.some((m) => m.userId === userId && m.canRead);
+      const isMember = directMembership?.canRead === true;
       if (!isMember) throw new ForbiddenException('You are not a member of this channel');
     }
 

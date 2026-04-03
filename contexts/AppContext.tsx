@@ -1067,6 +1067,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const selectChannel = useCallback(async (id: string) => {
     if (navigatingRef.current) return;
+    const previousView = activeViewRef.current;
     navigatingRef.current = true;
     dispatch({ type: 'SET_ACTIVE_VIEW', payload: { type: 'channel', id } });
     try {
@@ -1079,6 +1080,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       dispatch({ type: 'UPDATE_UNREAD_SCOPE', payload: { scopeType: 'channel', scopeId: id, count: 0 } });
     } catch (e: any) {
       dispatch({ type: 'SET_MESSAGES_LOADING', payload: false });
+      const errorMessage = String(e?.message || 'Failed to open this channel');
+      const lowered = errorMessage.toLowerCase();
+      const permissionDenied =
+        e?.status === 403 ||
+        lowered.includes('forbidden') ||
+        lowered.includes('not a member') ||
+        lowered.includes('permission');
+
+      if (permissionDenied) {
+        dispatch({ type: 'SET_ACTIVE_VIEW', payload: null });
+        addToastRef.current({
+          type: 'error',
+          title: 'Channel access denied',
+          body: 'You do not have permission to view this channel.',
+          duration: 4500,
+        });
+      }
       console.error('Failed to load channel messages:', e);
     } finally {
       navigatingRef.current = false;

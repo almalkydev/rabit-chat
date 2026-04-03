@@ -81,6 +81,8 @@ const AppContent: React.FC = () => {
   const [splashDone, setSplashDone] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [debugActive, setDebugActive] = useState(isDebugActive);
+  const isAdminUser = Boolean(state.user?.isSystemAdmin);
+  const showDebugPanel = state.isAuthenticated && isAdminUser && debugActive;
 
   /* Listen for debug toggle from settings */
   useEffect(() => {
@@ -91,6 +93,12 @@ const AppContent: React.FC = () => {
     window.addEventListener('rabit-debug-toggle', handler);
     return () => window.removeEventListener('rabit-debug-toggle', handler);
   }, []);
+
+  useEffect(() => {
+    if (!isAdminUser && debugActive) {
+      setDebugActive(false);
+    }
+  }, [isAdminUser, debugActive]);
 
   const loadingFallback = (
     <div className="flex items-center justify-center h-full w-full">
@@ -110,11 +118,6 @@ const AppContent: React.FC = () => {
           <Suspense fallback={loadingFallback}>
             <LandingPage onGetStarted={() => setShowAuth(true)} />
           </Suspense>
-          {debugActive && (
-            <Suspense fallback={null}>
-              <DebugPanel />
-            </Suspense>
-          )}
         </>
       );
     }
@@ -123,11 +126,6 @@ const AppContent: React.FC = () => {
         <Suspense fallback={loadingFallback}>
           <AuthScreen />
         </Suspense>
-        {debugActive && (
-          <Suspense fallback={null}>
-            <DebugPanel />
-          </Suspense>
-        )}
       </>
     );
   }
@@ -156,7 +154,7 @@ const AppContent: React.FC = () => {
           <ThreadPanel />
         </Suspense>
       )}
-      {debugActive && (
+      {showDebugPanel && (
         <Suspense fallback={null}>
           <DebugPanel />
         </Suspense>

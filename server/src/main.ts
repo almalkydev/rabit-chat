@@ -30,6 +30,16 @@ async function bootstrap(): Promise<void> {
   if (nodeEnv === 'production') {
     expressApp.set('trust proxy', 1);
   }
+  expressApp.get('/', (_req: any, res: any) => {
+    res.status(200).json({
+      service: 'rabit-api',
+      status: 'ok',
+      health: '/api/health',
+    });
+  });
+  expressApp.head('/', (_req: any, res: any) => {
+    res.status(200).end();
+  });
 
   // Security headers with enterprise-grade settings
   app.use(

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useApp } from '../contexts/AppContext';
+import { api } from '../services/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -185,7 +186,11 @@ const DebugPanel: React.FC = () => {
     setIsSeeding(true);
     setError(null);
     try {
-      const res = await fetch('/api/debug/seed', { method: 'POST' });
+      const token = api.getToken();
+      const res = await fetch('/api/debug/seed', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       if (!res.ok) throw new Error(`Seed failed (${res.status})`);
       const data = await res.json();
       setAccounts(data.accounts);

@@ -82,7 +82,9 @@ const SettingsPage: React.FC<Props> = ({ open, onClose }) => {
     { key: 'language', label: t('settings.language'), icon: Languages, description: t('settings.language.desc') },
     { key: 'account', label: t('settings.account'), icon: Shield, description: t('settings.account.desc') },
     { key: 'docs', label: t('docs.title'), icon: BookOpen, description: t('docs.subtitle') },
-    { key: 'debug', label: t('settings.debug'), icon: Bug, description: t('settings.debug.desc') },
+    ...(state.user?.isSystemAdmin
+      ? [{ key: 'debug' as SettingsTab, label: t('settings.debug'), icon: Bug, description: t('settings.debug.desc') }]
+      : []),
     ...(state.user?.isSystemAdmin
       ? [{
           key: 'analytics' as SettingsTab,
@@ -120,6 +122,12 @@ const SettingsPage: React.FC<Props> = ({ open, onClose }) => {
       onClose();
     }, 250);
   }, [onClose]);
+
+  useEffect(() => {
+    if (activeTab === 'debug' && !state.user?.isSystemAdmin) {
+      setActiveTab('profile');
+    }
+  }, [activeTab, state.user?.isSystemAdmin]);
 
   if (!open && !exiting) return null;
 

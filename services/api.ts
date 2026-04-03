@@ -52,7 +52,13 @@ class ApiService {
         throw new Error('Backend API is not configured. Set VITE_API_BASE_URL in Vercel to your Render API URL (for example: https://<service>.onrender.com/api).');
       }
       const body = await res.json().catch(() => ({ message: 'Request failed' }));
-      throw new Error(body.message || `HTTP ${res.status}`);
+      const message = Array.isArray(body?.message)
+        ? body.message.join(', ')
+        : (body?.message || `HTTP ${res.status}`);
+      const error = new Error(message) as Error & { status?: number; body?: unknown };
+      error.status = res.status;
+      error.body = body;
+      throw error;
     }
 
     return res.json();
