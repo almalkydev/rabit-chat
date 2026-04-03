@@ -13,7 +13,12 @@ class SocketService {
     const token = api.getToken();
     if (!token || this.socket?.connected) return;
 
-    const socketUrl = (import.meta as any).env?.VITE_SOCKET_URL || '/';
+    const rawSocketUrl = (import.meta as any).env?.VITE_SOCKET_URL as string | undefined;
+    const socketUrl = rawSocketUrl || '/';
+    const isProd = (import.meta as any).env?.PROD === true;
+    if (isProd && !rawSocketUrl) {
+      console.error('[socket] Missing VITE_SOCKET_URL in production; websocket will fallback to same-origin /.');
+    }
 
     this.socket = io(socketUrl, {
       auth: { token },

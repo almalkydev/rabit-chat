@@ -3,7 +3,13 @@
  * All requests automatically attach the stored JWT.
  */
 
-const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '/api';
+const RAW_API_BASE = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+const API_BASE = (RAW_API_BASE || '/api').replace(/\/$/, '');
+const IS_PROD = (import.meta as any).env?.PROD === true;
+
+if (IS_PROD && !RAW_API_BASE) {
+  console.error('[api] Missing VITE_API_BASE_URL in production; requests will fallback to same-origin /api.');
+}
 
 class ApiService {
   private token: string | null = null;
@@ -42,6 +48,9 @@ class ApiService {
     const res = await fetch(`${API_BASE}${url}`, { ...opts, headers });
 
     if (!res.ok) {
+      if (res.status === 404 && API_BASE === '/api' && IS_PROD) {
+        throw new Error('Backend API is not configured. Set VITE_API_BASE_URL in Vercel to your Render API URL (for example: https://<service>.onrender.com/api).');
+      }
       const body = await res.json().catch(() => ({ message: 'Request failed' }));
       throw new Error(body.message || `HTTP ${res.status}`);
     }
