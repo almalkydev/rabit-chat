@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ConflictException,
   ForbiddenException,
@@ -28,8 +29,71 @@ const COLOR_PAIRS = [
   { avatarColor: 'bg-purple-100', textColor: 'text-purple-600' },
 ] as const;
 
+const LEGACY_USER_SELECT: (keyof User)[] = [
+  'id',
+  'email',
+  'name',
+  'avatarInitials',
+  'avatarColor',
+  'textColor',
+  'username',
+  'bio',
+  'phone',
+  'status',
+];
+
+const COMPAT_PROFILE_SELECT: (keyof User)[] = [
+  ...LEGACY_USER_SELECT,
+  'statusMessage',
+  'bannerColor',
+  'avatarUrl',
+  'bannerUrl',
+  'doNotDisturb',
+  'dndUntil',
+  'lastSeen',
+  'createdAt',
+  'updatedAt',
+];
+
+const COMPAT_AUTH_SELECT: (keyof User)[] = [
+  ...LEGACY_USER_SELECT,
+  'password',
+  'statusMessage',
+  'bannerColor',
+  'avatarUrl',
+];
+
+const LEGACY_AUTH_SELECT: (keyof User)[] = [...LEGACY_USER_SELECT, 'password'];
+
+const COMPAT_LIST_SELECT: (keyof User)[] = [
+  'id',
+  'name',
+  'username',
+  'avatarInitials',
+  'avatarColor',
+  'textColor',
+  'avatarUrl',
+  'status',
+  'statusMessage',
+  'bio',
+];
+
+const LEGACY_LIST_SELECT: (keyof User)[] = [
+  'id',
+  'name',
+  'username',
+  'avatarInitials',
+  'avatarColor',
+  'textColor',
+  'status',
+  'bio',
+];
+
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+  private warnedLegacySchema = false;
+
   constructor(
     @InjectRepository(User)
     private readonly repo: Repository<User>,
@@ -52,30 +116,19 @@ export class UsersService {
   /* ──────────── Reads ──────────── */
 
   async findById(id: string): Promise<User> {
-    const user = await this.repo.findOne({ where: { id } });
+    const user = await this.findOneWithSelectFallback(
+      { id },
+      [COMPAT_PROFILE_SELECT, LEGACY_USER_SELECT],
+    );
     if (!user) throw new NotFoundException(`User "${id}" not found`);
     return user;
   }
 
   async findByEmail(email: string): Promise<User | null> {
-    return this.repo.findOne({
-      where: { email },
-      select: [
-        'id',
-        'email',
-        'password',
-        'name',
-        'avatarInitials',
-        'avatarColor',
-        'textColor',
-        'username',
-        'bio',
-        'phone',
-        'status',
-        'bannerColor',
-        'statusMessage',
-      ],
-    });
+    return this.findOneWithSelectFallback(
+      { email },
+      [COMPAT_AUTH_SELECT, LEGACY_AUTH_SELECT],
+    );
   }
 
   async findByUsername(username: string): Promise<User | null> {
@@ -84,20 +137,34 @@ export class UsersService {
 
   async findAll(excludeUserId?: string): Promise<Partial<User>[]> {
     const where = excludeUserId ? { id: Not(excludeUserId) } : {};
-    return this.repo.find({
-      where,
-      order: { name: 'ASC' },
-      select: ['id', 'name', 'username', 'avatarInitials', 'avatarColor',
-               'textColor', 'avatarUrl', 'status', 'statusMessage', 'bio'],
-    });
+    try {
+      return await this.repo.find({
+        where,
+        order: { name: 'ASC' },
+        select: COMPAT_LIST_SELECT,
+      });
+    } catch (error) {
+      if (!this.isLegacyColumnError(error)) throw error;
+      this.warnLegacySchemaDetected();
+      return this.repo.find({
+        where,
+        order: { name: 'ASC' },
+        select: LEGACY_LIST_SELECT,
+      });
+    }
   }
 
   async search(query: string, excludeUserId?: string): Promise<Partial<User>[]> {
-    const qb = this.repo
+    const makeQuery = (withExtendedColumns: boolean) => this.repo
       .createQueryBuilder('user')
-      .select(['user.id', 'user.name', 'user.username', 'user.avatarInitials',
-               'user.avatarColor', 'user.textColor', 'user.avatarUrl',
-               'user.status', 'user.statusMessage', 'user.bio'])
+      .select(
+        withExtendedColumns
+          ? ['user.id', 'user.name', 'user.username', 'user.avatarInitials',
+             'user.avatarColor', 'user.textColor', 'user.avatarUrl',
+             'user.status', 'user.statusMessage', 'user.bio']
+          : ['user.id', 'user.name', 'user.username', 'user.avatarInitials',
+             'user.avatarColor', 'user.textColor', 'user.status', 'user.bio'],
+      )
       .where(
         '(user.name LIKE :q OR user.username LIKE :q)',
         { q: `%${query}%` },
@@ -105,11 +172,17 @@ export class UsersService {
       .orderBy('user.name', 'ASC')
       .take(20);
 
-    if (excludeUserId) {
-      qb.andWhere('user.id != :uid', { uid: excludeUserId });
+    try {
+      const qb = makeQuery(true);
+      if (excludeUserId) qb.andWhere('user.id != :uid', { uid: excludeUserId });
+      return await qb.getMany();
+    } catch (error) {
+      if (!this.isLegacyColumnError(error)) throw error;
+      this.warnLegacySchemaDetected();
+      const qb = makeQuery(false);
+      if (excludeUserId) qb.andWhere('user.id != :uid', { uid: excludeUserId });
+      return qb.getMany();
     }
-
-    return qb.getMany();
   }
 
   /* ──────────── Writes ──────────── */
@@ -316,6 +389,39 @@ export class UsersService {
       .join('')
       .toUpperCase()
       .slice(0, 2);
+  }
+
+  private async findOneWithSelectFallback(
+    where: Partial<User>,
+    selectCandidates: Array<(keyof User)[]>,
+  ): Promise<User | null> {
+    for (let i = 0; i < selectCandidates.length; i += 1) {
+      try {
+        return await this.repo.findOne({
+          where: where as any,
+          select: selectCandidates[i],
+        });
+      } catch (error) {
+        const isLastCandidate = i === selectCandidates.length - 1;
+        if (!this.isLegacyColumnError(error) || isLastCandidate) {
+          throw error;
+        }
+        this.warnLegacySchemaDetected();
+      }
+    }
+
+    return null;
+  }
+
+  private isLegacyColumnError(error: unknown): boolean {
+    const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    return message.includes('no such column') || message.includes('unknown column');
+  }
+
+  private warnLegacySchemaDetected(): void {
+    if (this.warnedLegacySchema) return;
+    this.warnedLegacySchema = true;
+    this.logger.warn('Detected legacy users schema; using compatibility query fallback for auth/profile reads.');
   }
 
   getRandomAvatarColors(): { avatarColor: string; textColor: string } {
