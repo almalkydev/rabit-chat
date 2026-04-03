@@ -46,8 +46,34 @@ async function bootstrap(): Promise<void> {
 
   // CORS with environment-based configuration
   const corsOrigin = configService.get<string>('CORS_ORIGIN', 'http://localhost:3000');
+  const configuredOrigins = corsOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  const isAllowedOrigin = (origin?: string): boolean => {
+    if (!origin) return true; // Non-browser/server-to-server requests
+    if (configuredOrigins.includes('*') || configuredOrigins.includes(origin)) return true;
+
+    try {
+      const host = new URL(origin).hostname;
+      if (host === 'rabit.chat' || host.endsWith('.rabit.chat')) return true;
+      if (nodeEnv !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return true;
+    } catch {
+      return false;
+    }
+
+    return false;
+  };
+
   app.enableCors({
-    origin: corsOrigin.split(',').map(o => o.trim()),
+    origin: (origin, callback) => {
+      if (isAllowedOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`CORS blocked for origin: ${origin}`), false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
