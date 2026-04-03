@@ -74,8 +74,6 @@ export class UsersService {
         'status',
         'bannerColor',
         'statusMessage',
-        'googleId',
-        'authProvider',
         'isSystemAdmin',
       ],
     });
@@ -155,10 +153,6 @@ export class UsersService {
     const update: any = { status };
     if (status === 'offline') update.lastSeen = new Date();
     await this.repo.update(id, update);
-  }
-
-  async setGoogleAuth(id: string, googleId: string): Promise<void> {
-    await this.repo.update(id, { googleId, authProvider: 'google' });
   }
 
   async getAdminAnalytics(): Promise<{

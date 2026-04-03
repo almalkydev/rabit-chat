@@ -32,12 +32,6 @@ export class User {
   @Column({ unique: true })
   username!: string;
 
-  @Column({ type: 'text', nullable: true, unique: true })
-  googleId?: string;
-
-  @Column({ type: 'varchar', default: 'local' })
-  authProvider!: 'local' | 'google';
-
   @Column({ nullable: true })
   bio?: string;
 

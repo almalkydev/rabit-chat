@@ -128,14 +128,11 @@ export class AuthService {
         bio: `Hello, I'm ${displayName}!`,
         phone: '',
         status: 'online',
-        googleId: payload.sub,
-        authProvider: 'google',
       });
 
       await this.systemBootstrapService.joinUserToSandbox(user.id);
     } else {
-      // Link existing account and gently update profile fields from Google.
-      await this.usersService.setGoogleAuth(user.id, payload.sub);
+      // Existing account: gently update profile fields from Google.
       await this.usersService.update(user.id, {
         name: user.name || displayName,
         avatarUrl: user.avatarUrl || googlePicture,
