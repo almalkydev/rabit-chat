@@ -458,9 +458,9 @@ const TextReveal: React.FC<{
   return (
     <Tag className={className} ref={ref as React.Ref<any>}>
       {words.map((word, i) => (
-        <span key={i} className="inline-block overflow-hidden py-[0.1em] mr-[0.25em]" style={{ verticalAlign: 'top' }}>
+        <span key={i} className="inline-block overflow-hidden py-[0.18em] mr-[0.25em] align-top">
           <motion.span
-            className="inline-block"
+            className="inline-block leading-none"
             initial={{ y: '100%', opacity: 0 }}
             animate={isInView ? { y: '0%', opacity: 1 } : {}}
             transition={{
@@ -543,6 +543,10 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
   const [loaded, setLoaded] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroScrollProgress } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
 
   const toggleTheme = useCallback(() => {
     setMode(isDark ? 'light' : 'dark');
@@ -553,13 +557,10 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
     return () => clearTimeout(t);
   }, []);
 
-  // Parallax transforms
-  const heroY = useTransform(scrollY, [0, 600], [0, 150]);
-  const heroOpacity = useTransform(scrollY, [0, 400], [1, 0]);
+  const heroContentOpacity = useTransform(heroScrollProgress, [0, 0.74, 0.93, 1], [1, 1, 0.28, 0]);
+  const heroPreviewOpacity = useTransform(heroScrollProgress, [0, 0.82, 0.98, 1], [1, 1, 0.08, 0]);
+  const heroPreviewScale = useTransform(heroScrollProgress, [0, 0.86, 1], [1, 1, 0.92]);
   const navBgOpacity = useTransform(scrollY, [0, 100], [0, 1]);
-
-  // Smooth spring for hero
-  const springHeroY = useSpring(heroY, { stiffness: 100, damping: 30 });
 
   // Nav computed styles
   const navBg = useTransform(navBgOpacity, (v) =>
@@ -654,7 +655,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
       </motion.nav>
 
       {/* ─────── Hero Section ─────── */}
-      <section ref={heroRef} className="relative pt-32 pb-24 px-6 overflow-hidden min-h-[100vh] flex flex-col justify-center">
+      <section ref={heroRef} className="relative px-6 overflow-x-hidden min-h-[220vh]">
         {/* Animated background layers */}
         <GradientOrbs />
         <FloatingParticles count={15} />
@@ -669,21 +670,19 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
             backgroundSize: '4rem 4rem',
             maskImage: 'radial-gradient(circle at center, black, transparent 80%)',
             WebkitMaskImage: 'radial-gradient(circle at center, black, transparent 80%)',
-            y: springHeroY,
           }}
         />
 
-        {/* Floating 3D decorative shapes (Monochrome) */}
-        <Float3DShape className="top-[15%] left-[8%] size-16 rounded-2xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={0} duration={8} />
-        <Float3DShape className="top-[25%] right-[10%] size-12 rounded-full border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={1} duration={7} />
-        <Float3DShape className="bottom-[30%] left-[12%] size-10 rounded-xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={2} duration={9} />
-        <Float3DShape className="bottom-[20%] right-[15%] size-14 rounded-2xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={0.5} duration={6} rotateRange={25} />
-        <Float3DShape className="top-[50%] left-[5%] size-8 rounded-lg border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={1.5} duration={10} />
+        <div className="sticky top-16 flex min-h-[calc(100vh-4rem)] items-center justify-center py-16">
+          <div className="relative w-full max-w-5xl mx-auto text-center z-10">
+            {/* Floating 3D decorative shapes (Monochrome) */}
+            <Float3DShape className="top-[15%] left-[8%] size-16 rounded-2xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={0} duration={8} />
+            <Float3DShape className="top-[25%] right-[10%] size-12 rounded-full border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={1} duration={7} />
+            <Float3DShape className="bottom-[30%] left-[12%] size-10 rounded-xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={2} duration={9} />
+            <Float3DShape className="bottom-[20%] right-[15%] size-14 rounded-2xl border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={0.5} duration={6} rotateRange={25} />
+            <Float3DShape className="top-[50%] left-[5%] size-8 rounded-lg border border-foreground/10 bg-foreground/5 backdrop-blur-sm" delay={1.5} duration={10} />
 
-        <motion.div
-          className="max-w-5xl mx-auto text-center relative z-10"
-          style={{ y: springHeroY, opacity: heroOpacity }}
-        >
+        <motion.div className="relative" style={{ opacity: heroContentOpacity }}>
           {/* Sparkle badge */}
           <motion.div
             className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-border/60 bg-background/50 backdrop-blur-md mb-8 shadow-sm"
@@ -733,7 +732,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
             animate={loaded ? { opacity: 1 } : {}}
             transition={{ duration: 0.3, delay: 0.3 }}
           >
-            <h1 className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tight leading-[1.05] mb-6">
+            <h1 className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tight leading-[1.15] pb-3 mb-6 overflow-visible">
               <TextReveal delay={0.3}>Communication</TextReveal>
               <br />
               <motion.span
@@ -785,7 +784,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
               variant="primary"
               size="lg"
               onClick={onGetStarted}
-              className="rounded-full px-8 h-13 text-base font-semibold gap-2"
+              className="rounded-full px-8 h-[3.25rem] text-base font-semibold gap-2"
             >
               <motion.span className="flex items-center gap-2">
                 Start Chatting
@@ -801,7 +800,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
               size="lg"
               variant="outline"
               onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })}
-              className="rounded-full px-8 h-13 text-base font-semibold group border-border hover:bg-muted"
+              className="rounded-full px-8 h-[3.25rem] text-base font-semibold group border-border hover:bg-muted"
             >
               <motion.span className="flex items-center gap-2">
                 <Play className="size-4 group-hover:scale-110 transition-transform" />
@@ -812,7 +811,13 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
 
           {/* ── 3D App Preview Mockup ── */}
           <motion.div
-            className="mt-20 max-w-4xl mx-auto"
+            className="mt-20 max-w-5xl mx-auto"
+            style={{
+              opacity: heroPreviewOpacity,
+              scale: heroPreviewScale,
+              perspective: '1500px',
+              transformStyle: 'preserve-3d',
+            }}
             initial={{
               opacity: 0,
               y: 80,
@@ -827,9 +832,8 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
             } : {}}
             transition={{ duration: 1.2, delay: 1, ease: [0.25, 0.46, 0.45, 0.94] }}
             whileHover={{ rotateX: 0, scale: 1.02, y: -5 }}
-            style={{ perspective: '1500px', transformStyle: 'preserve-3d' }}
           >
-            <div className="relative rounded-2xl border border-border/60 bg-card/80 backdrop-blur-sm shadow-2xl overflow-hidden">
+            <div className="relative rounded-2xl border border-border/60 bg-card/90 backdrop-blur-md shadow-[0_24px_80px_rgba(0,0,0,0.18)] overflow-hidden ring-1 ring-foreground/5">
               {/* Animated border glow (Monochrome) */}
               <motion.div
                 className="absolute -inset-px rounded-2xl pointer-events-none z-20"
@@ -838,7 +842,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
                     ? 'linear-gradient(90deg, rgba(255,255,255,0.1), rgba(255,255,255,0.3), rgba(255,255,255,0.1))'
                     : 'linear-gradient(90deg, rgba(0,0,0,0.05), rgba(0,0,0,0.15), rgba(0,0,0,0.05))',
                   backgroundSize: '200% 100%',
-                  opacity: 0.5,
+                  opacity: 0.75,
                   mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
                   maskComposite: 'exclude',
                   padding: '1px',
@@ -851,27 +855,27 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
               />
 
               {/* Mock titlebar */}
-              <div className="h-10 bg-muted/30 border-b border-border/50 flex items-center px-4 gap-2">
+              <div className="h-11 bg-muted/35 border-b border-border/50 flex items-center px-4 gap-2">
                 <div className="flex gap-1.5">
                   <motion.div className="size-3 rounded-full bg-zinc-300 dark:bg-zinc-700" whileHover={{ scale: 1.3 }} />
                   <motion.div className="size-3 rounded-full bg-zinc-300 dark:bg-zinc-700" whileHover={{ scale: 1.3 }} />
                   <motion.div className="size-3 rounded-full bg-zinc-300 dark:bg-zinc-700" whileHover={{ scale: 1.3 }} />
                 </div>
                 <div className="flex-1 flex justify-center">
-                  <div className="h-5 w-40 rounded-md bg-muted/50" />
+                  <div className="h-5 w-48 rounded-md bg-muted/55" />
                 </div>
               </div>
 
               {/* Mock layout */}
-              <div className="flex h-[320px] md:h-[400px]">
+              <div className="flex h-[340px] md:h-[430px]">
                 {/* Sidebar mock */}
-                <div className="w-16 bg-muted/20 border-r border-border/30 p-2 space-y-2">
+                <div className="w-[4.5rem] bg-muted/20 border-r border-border/30 p-2.5 space-y-2.5">
                   <motion.div
-                    className="size-10 rounded-xl bg-foreground/5 mx-auto flex items-center justify-center"
+                    className="size-11 rounded-xl bg-foreground/5 mx-auto flex items-center justify-center border border-border/40"
                     animate={{ rotate: [0, 0, 360] }}
                     transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
                   >
-                    <img src={rabbitLogo} alt="" className="size-6 opacity-60 grayscale" style={{ filter: isDark ? 'invert(1) brightness(2)' : 'none' }} />
+                    <img src={rabbitLogo} alt="" className="size-6 opacity-75 grayscale" style={{ filter: isDark ? 'invert(1) brightness(2)' : 'none' }} />
                   </motion.div>
                   <div className="w-6 h-px bg-border/30 mx-auto" />
                   {[...Array(4)].map((_, i) => (
@@ -886,30 +890,30 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
                 </div>
 
                 {/* Channel list mock */}
-                <div className="w-44 bg-muted/10 border-r border-border/30 p-3 space-y-1.5">
-                  <div className="h-5 w-28 rounded bg-muted/40 mb-3" />
+                  <div className="w-48 bg-muted/10 border-r border-border/30 p-3.5 space-y-1.5">
+                    <div className="h-5 w-32 rounded bg-muted/45 mb-3" />
                   <div className="h-3 w-16 rounded bg-muted/30 mt-2" />
                   {[...Array(5)].map((_, i) => (
                     <motion.div
                       key={i}
-                      className={`h-6 rounded-md ${i === 1 ? 'bg-foreground/10' : 'bg-muted/20'} px-2 flex items-center gap-1.5`}
+                        className={`h-7 rounded-md ${i === 1 ? 'bg-foreground/10 ring-1 ring-foreground/10' : 'bg-muted/20'} px-2.5 flex items-center gap-1.5`}
                       initial={{ opacity: 0, x: -20 }}
                       animate={loaded ? { opacity: 1, x: 0 } : {}}
                       transition={{ delay: 1.8 + i * 0.08, duration: 0.4 }}
                     >
                       <div className="size-3 rounded-sm bg-muted-foreground/20" />
-                      <div className={`h-2.5 ${i === 0 ? 'w-16' : i === 1 ? 'w-20' : i === 2 ? 'w-14' : 'w-18'} rounded bg-muted-foreground/15`} />
+                        <div className={`h-2.5 ${i === 0 ? 'w-16' : i === 1 ? 'w-20' : i === 2 ? 'w-14' : 'w-[4.5rem]'} rounded bg-muted-foreground/20`} />
                     </motion.div>
                   ))}
                 </div>
 
                 {/* Chat area mock */}
                 <div className="flex-1 flex flex-col">
-                  <div className="h-10 border-b border-border/30 px-4 flex items-center gap-2">
+                    <div className="h-11 border-b border-border/30 px-4 flex items-center gap-2 bg-background/20">
                     <div className="size-3 rounded-sm bg-muted-foreground/25" />
                     <div className="h-3 w-20 rounded bg-muted-foreground/20" />
                   </div>
-                  <div className="flex-1 p-4 space-y-4">
+                    <div className="flex-1 p-5 space-y-4 bg-gradient-to-b from-background/5 to-transparent">
                     {[
                       { w: '60%', d: 2.0 },
                       { w: '45%', d: 2.2 },
@@ -922,16 +926,16 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
                         animate={loaded ? { opacity: 1, y: 0 } : {}}
                         transition={{ delay: msg.d, duration: 0.5 }}
                       >
-                        <div className="size-7 rounded-full bg-muted/40 shrink-0" />
+                        <div className="size-8 rounded-full bg-muted/45 shrink-0 border border-border/30" />
                         <div className="space-y-1">
                           <div className="h-2.5 w-16 rounded bg-muted-foreground/15" />
-                          <div className="h-3 rounded bg-muted/30" style={{ width: msg.w }} />
+                          <div className="h-3 rounded bg-muted/35" style={{ width: msg.w }} />
                         </div>
                       </motion.div>
                     ))}
                     {/* Typing indicator animation */}
                     <motion.div
-                      className="flex items-center gap-1 pl-9"
+                      className="flex items-center gap-1 pl-10"
                       initial={{ opacity: 0 }}
                       animate={loaded ? { opacity: [0, 1, 1, 0] } : {}}
                       transition={{ delay: 3, duration: 3, repeat: Infinity, repeatDelay: 2 }}
@@ -951,7 +955,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
                       ))}
                     </motion.div>
                   </div>
-                  <div className="h-12 border-t border-border/30 px-4 flex items-center">
+                  <div className="h-[3.25rem] border-t border-border/30 px-4 flex items-center bg-background/25">
                     <motion.div
                       className="flex-1 h-8 rounded-lg bg-muted/30"
                       animate={{ opacity: [0.3, 0.6, 0.3] }}
@@ -964,12 +968,14 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
 
             {/* Reflection */}
             <motion.div
-              className="h-20 mt-2 rounded-2xl bg-gradient-to-b from-foreground/[0.03] to-transparent blur-sm"
+              className="h-24 mt-2 rounded-2xl bg-gradient-to-b from-foreground/[0.06] to-transparent blur-md"
               animate={{ opacity: [0.3, 0.6, 0.3] }}
               transition={{ duration: 4, repeat: Infinity }}
             />
           </motion.div>
         </motion.div>
+          </div>
+        </div>
       </section>
 
       {/* ─────── Built With / Open Source Banner ─────── */}
@@ -1371,7 +1377,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted }) => {
             <img src={rabbitLogo} alt="" className="h-4 w-auto opacity-40 grayscale" style={{ filter: isDark ? 'invert(1) brightness(2)' : 'none' }} />
             <span>Rabit Chat</span>
           </motion.div>
-          <span>Built with React, NestJS &amp; shadcn/ui</span>
+          <span>Built with React, NestJS &amp; shadcn/ui by Ahmed Almalki</span>
         </div>
       </motion.footer>
 

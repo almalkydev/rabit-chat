@@ -20,10 +20,11 @@ import { Separator } from '@/components/ui/separator';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { formatUsername } from '@/lib/utils';
 import {
   User, Palette, Shield, LogOut, X, Loader2, Check, Camera, Trash2,
   Image as ImageIcon, Sun, Moon, Monitor, ChevronRight, Bell, Volume2,
-  Keyboard, Globe, Eye, EyeOff, Bug, Languages, BookOpen
+  Keyboard, Globe, Eye, EyeOff, Bug, Languages, BookOpen, ChartColumn
 } from 'lucide-react';
 
 /* ── Color / gradient presets ── */
@@ -40,7 +41,7 @@ const GRADIENT_PRESETS = [
 ];
 
 /* ── Sidebar nav items ── */
-type SettingsTab = 'profile' | 'appearance' | 'language' | 'account' | 'docs' | 'debug';
+type SettingsTab = 'profile' | 'appearance' | 'language' | 'account' | 'docs' | 'debug' | 'analytics';
 
 /* Debug enabled from env */
 const DEBUG_ENV_ENABLED = (import.meta as any).env?.VITE_DEBUG_MODE === 'true';
@@ -69,6 +70,7 @@ interface Props {
 }
 
 const SettingsPage: React.FC<Props> = ({ open, onClose }) => {
+  const { state } = useApp();
   const { t, dir } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [visible, setVisible] = useState(false);
@@ -81,6 +83,14 @@ const SettingsPage: React.FC<Props> = ({ open, onClose }) => {
     { key: 'account', label: t('settings.account'), icon: Shield, description: t('settings.account.desc') },
     { key: 'docs', label: t('docs.title'), icon: BookOpen, description: t('docs.subtitle') },
     { key: 'debug', label: t('settings.debug'), icon: Bug, description: t('settings.debug.desc') },
+    ...(state.user?.isSystemAdmin
+      ? [{
+          key: 'analytics' as SettingsTab,
+          label: 'Analytics',
+          icon: ChartColumn,
+          description: 'System user creation and growth metrics',
+        }]
+      : []),
   ];
 
   /* Enter animation */
@@ -201,6 +211,7 @@ const SettingsPage: React.FC<Props> = ({ open, onClose }) => {
                   {activeTab === 'account' && <AccountTab />}
                   {activeTab === 'docs' && <DocsTab />}
                   {activeTab === 'debug' && <DebugTab />}
+                  {activeTab === 'analytics' && <AnalyticsTab />}
                 </div>
               </ScrollArea>
             </div>
@@ -270,9 +281,20 @@ const ProfileTab: React.FC = () => {
     setSaved(false);
     try {
       const data: Record<string, unknown> = {
-        name, username, phone, bio, bannerColor,
-        avatarUrl: avatarUrl || '', bannerUrl: bannerUrl || '',
+        phone,
+        bio,
+        bannerColor,
+        avatarUrl: avatarUrl || '',
+        bannerUrl: bannerUrl || '',
       };
+      const normalizedName = name.trim();
+      if (normalizedName) data.name = normalizedName;
+      const normalizedUsername = username.trim();
+      if (normalizedUsername) {
+        data.username = normalizedUsername.startsWith('@') ? normalizedUsername : `@${normalizedUsername}`;
+      } else {
+        delete data.username;
+      }
       await updateProfile(data);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -376,7 +398,7 @@ const ProfileTab: React.FC = () => {
         <div className="pt-10 pb-4 px-5">
           <p className="text-sm font-semibold text-foreground">{name || user?.name}</p>
           <p className="text-xs text-muted-foreground">
-            {(username || user?.username)?.startsWith('@') ? username || user?.username : `@${username || user?.username}`}
+            {formatUsername(username || user?.username, name || user?.name)}
           </p>
           {bio && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{bio}</p>}
         </div>
@@ -911,6 +933,167 @@ const DebugTab: React.FC = () => {
               <span className="text-xs text-muted-foreground">{lang === 'ar' ? item.ar : item.en}</span>
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   ADMIN ANALYTICS TAB
+   ═══════════════════════════════════════════════════════════ */
+
+const AnalyticsTab: React.FC = () => {
+  const { state } = useApp();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<{
+    totalUsers: number;
+    usersCreatedLast7Days: number;
+    usersCreatedLast30Days: number;
+    recentUsers: Array<{
+      id: string;
+      name: string;
+      email: string;
+      username: string;
+      createdAt: string;
+    }>;
+  } | null>(null);
+
+  const loadAnalytics = useCallback(async () => {
+    if (!state.user?.isSystemAdmin) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getAdminAnalytics();
+      setAnalytics(data);
+    } catch (e: any) {
+      setError(e.message || 'Failed to load analytics');
+    } finally {
+      setLoading(false);
+    }
+  }, [state.user?.isSystemAdmin]);
+
+  useEffect(() => {
+    if (!state.user?.isSystemAdmin) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    (async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const data = await api.getAdminAnalytics();
+        if (mounted) setAnalytics(data);
+      } catch (e: any) {
+        if (mounted) setError(e.message || 'Failed to load analytics');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [state.user?.isSystemAdmin]);
+
+  const handleDeleteUser = async (userId: string, userName: string) => {
+    if (!window.confirm(`Delete ${userName}? This will remove the account.`)) return;
+
+    setDeletingId(userId);
+    setError(null);
+    try {
+      await api.deleteUser(userId);
+      await loadAnalytics();
+    } catch (e: any) {
+      setError(e.message || 'Failed to delete user');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (!state.user?.isSystemAdmin) {
+    return (
+      <div className="rounded-xl border border-border p-4 text-sm text-muted-foreground">
+        Analytics is only available for system admin accounts.
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="rounded-xl border border-border p-5 flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        Loading analytics...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 max-w-xl">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-xl border border-border p-4 bg-muted/20">
+          <p className="text-xs text-muted-foreground">Total Users</p>
+          <p className="text-2xl font-bold text-foreground">{analytics?.totalUsers ?? 0}</p>
+        </div>
+        <div className="rounded-xl border border-border p-4 bg-muted/20">
+          <p className="text-xs text-muted-foreground">New in 7 Days</p>
+          <p className="text-2xl font-bold text-foreground">{analytics?.usersCreatedLast7Days ?? 0}</p>
+        </div>
+        <div className="rounded-xl border border-border p-4 bg-muted/20">
+          <p className="text-xs text-muted-foreground">New in 30 Days</p>
+          <p className="text-2xl font-bold text-foreground">{analytics?.usersCreatedLast30Days ?? 0}</p>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border p-4">
+        <h4 className="text-sm font-semibold text-foreground mb-3">Recently Created Users</h4>
+        <div className="space-y-2">
+          {(analytics?.recentUsers ?? []).map((u) => (
+            <div key={u.id} className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-muted/30">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground truncate">{u.name}</p>
+                <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0 pl-3">
+                <div className="text-right">
+                  <p className="text-xs text-foreground">{u.username}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {new Date(u.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 rounded-full text-destructive hover:text-destructive hover:bg-destructive/10"
+                  onClick={() => handleDeleteUser(u.id, u.name)}
+                  disabled={deletingId === u.id}
+                  title="Delete user"
+                >
+                  {deletingId === u.id ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-3.5" />
+                  )}
+                </Button>
+              </div>
+            </div>
+          ))}
+
+          {(analytics?.recentUsers?.length ?? 0) === 0 && (
+            <p className="text-xs text-muted-foreground">No users found yet.</p>
+          )}
         </div>
       </div>
     </div>

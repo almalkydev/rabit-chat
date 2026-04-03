@@ -3,7 +3,7 @@ import type { User } from '../types';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api';
 import { cn } from '@/lib/utils';
-import { getBannerStyle } from '@/lib/utils';
+import { formatUsername, getBannerStyle } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -101,7 +101,7 @@ const FullProfilePanel: React.FC<FullProfilePanelProps> = ({ user: profileUserPr
   }, [onClose]);
 
   const handleCopyUsername = () => {
-    const uname = profileUser.username?.startsWith('@') ? profileUser.username : `@${profileUser.username}`;
+    const uname = formatUsername(profileUser.username, profileUser.name);
     navigator.clipboard.writeText(uname);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -241,7 +241,7 @@ const FullProfilePanel: React.FC<FullProfilePanelProps> = ({ user: profileUserPr
                 className="flex items-center gap-1 group hover:opacity-80 transition-opacity mt-0.5"
               >
                 <span className="text-sm text-muted-foreground">
-                  {profileUser.username?.startsWith('@') ? profileUser.username : `@${profileUser.username}`}
+                  {formatUsername(profileUser.username, profileUser.name)}
                 </span>
                 {copied ? (
                   <Check className="size-3 text-green-500" />

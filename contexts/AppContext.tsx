@@ -43,6 +43,7 @@ interface AppState {
   isLoading: boolean;
 
   /* Channels */
+  channelsLoading: boolean;
   channels: Channel[];
   myChannels: Channel[];
   servers: Server[];
@@ -88,6 +89,7 @@ const initialState: AppState = {
   isAuthenticated: false,
   isLoading: true,
   messagesLoading: false,
+  channelsLoading: false,
   channels: [],
   myChannels: [],
   servers: [],
@@ -117,6 +119,7 @@ const initialState: AppState = {
 
 type Action =
   | { type: 'SET_LOADING'; payload: boolean }
+  | { type: 'SET_CHANNELS_LOADING'; payload: boolean }
   | { type: 'SET_AUTH'; payload: { user: User; token: string } }
   | { type: 'LOGOUT' }
   | { type: 'SET_CHANNELS'; payload: Channel[] }
@@ -240,6 +243,9 @@ function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_LOADING':
       return { ...state, isLoading: action.payload };
+
+    case 'SET_CHANNELS_LOADING':
+      return { ...state, channelsLoading: action.payload };
 
     case 'SET_AUTH':
       return {
@@ -631,6 +637,7 @@ function reducer(state: AppState, action: Action): AppState {
 interface AppContextType {
   state: AppState;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
   register: (data: {
     email: string;
     password: string;
@@ -701,6 +708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const userIdRef = useRef(state.user?.id);
   userIdRef.current = state.user?.id;
   const navigatingRef = useRef(false);
+  const channelsLoadRequestRef = useRef(0);
   const myChannelsRef = useRef(state.myChannels);
   myChannelsRef.current = state.myChannels;
   const { addToast } = useToast();
@@ -960,6 +968,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, []);
 
+  const loginWithGoogle = useCallback(async (idToken: string) => {
+    dispatch({ type: 'SET_LOADING', payload: true });
+    try {
+      const { user, token } = await api.googleAuth(idToken);
+      dispatch({ type: 'SET_AUTH', payload: { user, token } });
+    } catch (err: any) {
+      dispatch({ type: 'SET_ERROR', payload: err.message });
+      throw err;
+    }
+  }, []);
+
   const register = useCallback(
     async (data: {
       email: string;
@@ -1006,15 +1025,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const loadChannels = useCallback(async () => {
+    const requestId = ++channelsLoadRequestRef.current;
+    dispatch({ type: 'SET_CHANNELS_LOADING', payload: true });
     try {
       const [all, mine] = await Promise.all([
         api.getChannels(),
         api.getMyChannels(),
       ]);
+
+      // Ignore stale responses from older concurrent requests.
+      if (requestId !== channelsLoadRequestRef.current) return;
+
       dispatch({ type: 'SET_CHANNELS', payload: all });
       dispatch({ type: 'SET_MY_CHANNELS', payload: mine });
     } catch (e: any) {
       console.error('Failed to load channels:', e);
+    } finally {
+      if (requestId === channelsLoadRequestRef.current) {
+        dispatch({ type: 'SET_CHANNELS_LOADING', payload: false });
+      }
     }
   }, []);
 
@@ -1554,6 +1583,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const value: AppContextType = {
     state,
     login,
+    loginWithGoogle,
     register,
     logout,
     loadConversations,

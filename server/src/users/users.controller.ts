@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Delete,
   Patch,
   Param,
   Body,
@@ -17,6 +18,14 @@ import { UpdateUserDto } from './dto/update-user.dto';
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Get('admin/analytics')
+  getAdminAnalytics(@CurrentUser('isSystemAdmin') isSystemAdmin: boolean) {
+    if (!isSystemAdmin) {
+      throw new ForbiddenException('Only system admins can view analytics');
+    }
+    return this.usersService.getAdminAnalytics();
+  }
 
   @Get()
   findAll(@CurrentUser('id') userId: string) {
@@ -47,5 +56,18 @@ export class UsersController {
       throw new ForbiddenException('You can only update your own profile');
     }
     return this.usersService.update(id, dto);
+  }
+
+  @Delete(':id')
+  deleteUser(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('isSystemAdmin') isSystemAdmin: boolean,
+  ) {
+    if (!isSystemAdmin) {
+      throw new ForbiddenException('Only system admins can delete users');
+    }
+
+    return this.usersService.deleteUser(id, userId);
   }
 }

@@ -1475,7 +1475,7 @@ const ChatArea: React.FC = () => {
                         disabled={inCall}
                         onClick={() => {
                           if (activeView.id && headerInfo?.user) {
-                            startDmCall(`dm-${activeView.id}`, headerInfo.user.id, 'audio', activeView.id);
+                            startDmCall(`dm-${activeView.id}-${Date.now()}`, headerInfo.user.id, 'audio', activeView.id);
                           }
                         }}
                       >
@@ -1493,7 +1493,7 @@ const ChatArea: React.FC = () => {
                         disabled={inCall}
                         onClick={() => {
                           if (activeView.id && headerInfo?.user) {
-                            startDmCall(`dm-${activeView.id}`, headerInfo.user.id, 'video', activeView.id);
+                            startDmCall(`dm-${activeView.id}-${Date.now()}`, headerInfo.user.id, 'video', activeView.id);
                           }
                         }}
                       >
@@ -2640,7 +2640,9 @@ const ToolbarBtn: React.FC<{ icon: React.FC<any>; title: string; onClick?: () =>
 
 /* ═══════════════════════ iOS-Style Emoji Picker ═══════════════════════ */
 
-const EMOJI_CATEGORIES: { name: string; icon: string; emojis: string[] }[] = [
+type EmojiCategory = { name: string; icon: string; emojis: string[] };
+
+const EMOJI_CATEGORIES: EmojiCategory[] = [
   {
     name: 'Smileys',
     icon: '😀',
@@ -2763,11 +2765,12 @@ const EMOJI_CATEGORIES: { name: string; icon: string; emojis: string[] }[] = [
     name: 'Flags',
     icon: '🏳️',
     emojis: [
-      '🏳️','🏴','🏁','🚩','🏳️‍🌈','🏳️‍⚧️','🇺🇸','🇬🇧','🇨🇦','🇦🇺','🇩🇪','🇫🇷','🇯🇵',
+      '🇴🇲','🇸🇦','🇦🇪','🇶🇦','🇰🇼','🇧🇭',
+      '🏳️','🏴','🏁','🚩','🇺🇸','🇬🇧','🇨🇦','🇦🇺','🇩🇪','🇫🇷','🇯🇵',
       '🇰🇷','🇨🇳','🇮🇳','🇧🇷','🇲🇽','🇪🇸','🇮🇹','🇷🇺','🇵🇹','🇳🇱','🇧🇪','🇨🇭','🇸🇪',
       '🇳🇴','🇩🇰','🇫🇮','🇮🇪','🇵🇱','🇦🇹','🇬🇷','🇹🇷','🇪🇬','🇿🇦','🇳🇬','🇰🇪','🇦🇷',
       '🇨🇴','🇻🇪','🇨🇱','🇵🇪','🇪🇨','🇺🇾','🇵🇾','🇧🇴','🇨🇺','🇵🇦','🇨🇷','🇯🇲','🇭🇹',
-      '🇹🇭','🇻🇳','🇮🇩','🇲🇾','🇵🇭','🇸🇬','🇦🇪','🇸🇦','🇶🇦','🇰🇼','🇮🇶','🇮🇱','🇵🇰',
+      '🇹🇭','🇻🇳','🇮🇩','🇲🇾','🇵🇭','🇸🇬','🇮🇶','🇵🇰',
       '🏴‍☠️',
     ],
   },
@@ -2776,12 +2779,51 @@ const EMOJI_CATEGORIES: { name: string; icon: string; emojis: string[] }[] = [
 /* Pre-compute flat emoji list once at module level for search */
 const ALL_EMOJIS = EMOJI_CATEGORIES.flatMap((c) => c.emojis);
 
+const EXCLUDED_EMOJIS = new Set(['🇮🇱', '🏳️‍🌈', '🏳️‍⚧️']);
+const GCC_FLAGS_ORDER = ['🇴🇲', '🇸🇦', '🇦🇪', '🇶🇦', '🇰🇼', '🇧🇭'];
+
+const DATA_CATEGORY_TO_TAB: Record<string, string> = {
+  'Smileys & Emotion': 'Smileys',
+  'People & Body': 'Gestures',
+  'Animals & Nature': 'Animals',
+  'Food & Drink': 'Food',
+  'Activities': 'Activities',
+  'Travel & Places': 'Travel',
+  'Objects': 'Objects',
+  'Symbols': 'Symbols',
+  'Flags': 'Flags',
+};
+
+interface EmojiDatasetItem {
+  unified: string;
+  category: string;
+  sort_order?: number;
+  short_name?: string;
+  short_names?: string[];
+  text?: string;
+  skin_variations?: Record<string, { unified: string }>;
+}
+
+const unifiedToEmoji = (unified: string): string => {
+  try {
+    return unified
+      .split('-')
+      .map((hex) => String.fromCodePoint(parseInt(hex, 16)))
+      .join('');
+  } catch {
+    return '';
+  }
+};
+
 const EmojiPicker: React.FC<{
   onSelect: (emoji: string) => void;
   onClose: () => void;
 }> = React.memo(({ onSelect, onClose }) => {
   const [activeCategory, setActiveCategory] = React.useState(0);
   const [search, setSearch] = React.useState('');
+  const [emojiCategories, setEmojiCategories] = React.useState<EmojiCategory[]>(EMOJI_CATEGORIES);
+  const [allEmojis, setAllEmojis] = React.useState<string[]>(ALL_EMOJIS);
+  const [emojiSearchMeta, setEmojiSearchMeta] = React.useState<Array<{ emoji: string; searchText: string }>>([]);
   const [recentEmojis, setRecentEmojis] = React.useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('recent_emojis') || '[]');
@@ -2789,10 +2831,90 @@ const EmojiPicker: React.FC<{
   });
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
 
+  const activeCategoryData = emojiCategories[activeCategory];
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const loadAllEmojis = async () => {
+      try {
+        const res = await fetch('/node_modules/emoji-datasource-apple/emoji.json');
+        if (!res.ok) return;
+        const data = (await res.json()) as EmojiDatasetItem[];
+
+        const buckets = new Map<string, { emoji: string; order: number }[]>();
+        const seen = new Set<string>();
+        const searchMeta: Array<{ emoji: string; searchText: string }> = [];
+
+        for (const row of data) {
+          const tabName = DATA_CATEGORY_TO_TAB[row.category];
+          if (!tabName) continue;
+
+          const items = [row.unified];
+          if (row.skin_variations) {
+            for (const variation of Object.values(row.skin_variations)) {
+              if (variation?.unified) items.push(variation.unified);
+            }
+          }
+
+          for (const unified of items) {
+            const emoji = unifiedToEmoji(unified);
+            if (!emoji || EXCLUDED_EMOJIS.has(emoji) || seen.has(emoji)) continue;
+            seen.add(emoji);
+
+            if (!buckets.has(tabName)) buckets.set(tabName, []);
+            buckets.get(tabName)!.push({ emoji, order: row.sort_order ?? Number.MAX_SAFE_INTEGER });
+
+            const shortNames = row.short_names?.join(' ') || '';
+            const searchText = `${row.short_name || ''} ${shortNames} ${row.text || ''}`.toLowerCase();
+            searchMeta.push({ emoji, searchText });
+          }
+        }
+
+        const builtCategories = EMOJI_CATEGORIES.map((cat) => {
+          const list = (buckets.get(cat.name) || [])
+            .sort((a, b) => a.order - b.order)
+            .map((entry) => entry.emoji);
+
+          const baseList = list.length > 0 ? list : cat.emojis.filter((emoji) => !EXCLUDED_EMOJIS.has(emoji));
+
+          if (cat.name === 'Flags') {
+            const withGccFirst = [
+              ...GCC_FLAGS_ORDER.filter((emoji) => baseList.includes(emoji)),
+              ...baseList.filter((emoji) => !GCC_FLAGS_ORDER.includes(emoji)),
+            ];
+            return { ...cat, emojis: withGccFirst };
+          }
+
+          return { ...cat, emojis: baseList };
+        });
+
+        if (!cancelled) {
+          setEmojiCategories(builtCategories);
+          setAllEmojis(builtCategories.flatMap((c) => c.emojis));
+          setEmojiSearchMeta(searchMeta);
+        }
+      } catch {
+        // keep fallback list
+      }
+    };
+
+    loadAllEmojis();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Preload the first category's emojis for instant display
   React.useEffect(() => {
-    preloadEmojis(EMOJI_CATEGORIES[0]?.emojis || []);
+    preloadEmojis(emojiCategories[0]?.emojis?.slice(0, 120) || []);
   }, []);
+
+  React.useEffect(() => {
+    if (activeCategoryData?.emojis?.length) {
+      preloadEmojis(activeCategoryData.emojis.slice(0, 160));
+    }
+  }, [activeCategoryData]);
 
   const handleSelect = (emoji: string) => {
     onSelect(emoji);
@@ -2801,17 +2923,27 @@ const EmojiPicker: React.FC<{
     try { localStorage.setItem('recent_emojis', JSON.stringify(updated)); } catch {}
   };
 
-  const filteredEmojis = search.trim() ? ALL_EMOJIS : null;
+  const filteredEmojis = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+
+    const byMeta = emojiSearchMeta
+      .filter((entry) => entry.searchText.includes(q))
+      .map((entry) => entry.emoji);
+
+    if (byMeta.length > 0) return byMeta;
+    return allEmojis;
+  }, [search, emojiSearchMeta, allEmojis]);
 
   return (
-    <div className="border-t border-border/50 bg-background">
+    <div className="border-t border-border/50 bg-background/95 backdrop-blur-sm">
       {/* Category tabs */}
-      <div className="flex items-center gap-0.5 px-2 py-1 border-b border-border/30 overflow-x-auto scrollbar-none">
+      <div className="flex items-center gap-0.5 px-1.5 py-1 border-b border-border/30 overflow-x-auto scrollbar-none">
         {recentEmojis.length > 0 && (
           <button
             onClick={() => { setActiveCategory(-1); setSearch(''); }}
             className={cn(
-              'shrink-0 size-7 flex items-center justify-center rounded-md text-sm transition-colors',
+              'shrink-0 h-6 w-6 flex items-center justify-center rounded-md text-sm transition-colors',
               activeCategory === -1 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50',
             )}
             title="Recent"
@@ -2822,9 +2954,9 @@ const EmojiPicker: React.FC<{
         {EMOJI_CATEGORIES.map((cat, i) => (
           <button
             key={cat.name}
-            onClick={() => { setActiveCategory(i); setSearch(''); preloadEmojis(cat.emojis); }}
+            onClick={() => { setActiveCategory(i); setSearch(''); preloadEmojis(cat.emojis.slice(0, 160)); }}
             className={cn(
-              'shrink-0 size-7 flex items-center justify-center rounded-md text-sm transition-colors',
+              'shrink-0 h-6 w-6 flex items-center justify-center rounded-md text-sm transition-colors',
               activeCategory === i ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50',
             )}
             title={cat.name}
@@ -2835,13 +2967,13 @@ const EmojiPicker: React.FC<{
       </div>
 
       {/* Search */}
-      <div className="px-2 py-1.5">
+      <div className="px-1.5 py-1">
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search emoji..."
-          className="w-full h-7 rounded-md bg-muted/50 border-0 px-2.5 text-xs outline-none placeholder:text-muted-foreground/50 focus:ring-1 focus:ring-ring"
+          className="w-full h-7 rounded-md bg-muted/60 border border-border/40 px-2.5 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-ring/50 focus:ring-1 focus:ring-ring/40"
           autoFocus
         />
       </div>
@@ -2849,31 +2981,31 @@ const EmojiPicker: React.FC<{
       {/* Emoji grid - iOS-style images */}
       <div
         ref={scrollContainerRef}
-        className="h-[200px] overflow-y-auto px-2 pb-2"
+        className="h-[170px] overflow-y-auto px-1.5 pb-1.5"
       >
         {search.trim() ? (
-          <div className="grid grid-cols-8 gap-0.5">
-            {ALL_EMOJIS.map((emoji, i) => (
+          <div className="grid grid-cols-9 gap-0.5">
+            {filteredEmojis.map((emoji, i) => (
               <button
                 key={`${emoji}-${i}`}
                 onClick={() => handleSelect(emoji)}
-                className="size-8 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
+                className="size-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
               >
-                <Emoji emoji={emoji} size={22} />
+                <Emoji emoji={emoji} size={20} />
               </button>
             ))}
           </div>
         ) : activeCategory === -1 && recentEmojis.length > 0 ? (
           <>
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 py-1">Recently Used</p>
-            <div className="grid grid-cols-8 gap-0.5">
+            <div className="grid grid-cols-9 gap-0.5">
               {recentEmojis.map((emoji, i) => (
                 <button
                   key={`recent-${emoji}-${i}`}
                   onClick={() => handleSelect(emoji)}
-                  className="size-8 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
+                  className="size-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
                 >
-                  <Emoji emoji={emoji} size={22} />
+                  <Emoji emoji={emoji} size={20} />
                 </button>
               ))}
             </div>
@@ -2881,16 +3013,16 @@ const EmojiPicker: React.FC<{
         ) : (
           <>
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 py-1">
-              {EMOJI_CATEGORIES[activeCategory]?.name}
+              {activeCategoryData?.name}
             </p>
-            <div className="grid grid-cols-8 gap-0.5">
-              {EMOJI_CATEGORIES[activeCategory]?.emojis.map((emoji, i) => (
+            <div className="grid grid-cols-9 gap-0.5">
+              {activeCategoryData?.emojis.map((emoji, i) => (
                 <button
                   key={`${emoji}-${i}`}
                   onClick={() => handleSelect(emoji)}
-                  className="size-8 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
+                  className="size-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"
                 >
-                  <Emoji emoji={emoji} size={22} />
+                  <Emoji emoji={emoji} size={20} />
                 </button>
               ))}
             </div>

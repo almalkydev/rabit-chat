@@ -149,6 +149,8 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
   const [incomingCall, setIncomingCall] = useState<IncomingCallInfo | null>(null);
   const [voiceUsers, setVoiceUsers] = useState<Record<string, string[]>>({});
+  const voiceSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastVoiceSyncKeyRef = useRef<string>('');
   const clientRef = useRef<StreamVideoClient | null>(null);
   const ringtoneCtxRef = useRef<AudioContext | null>(null);
 
@@ -189,6 +191,13 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     return () => { if (durationRef.current) clearInterval(durationRef.current); };
   }, [callState]);
+
+  // Safety: ensure ringtone is always stopped once any call is active/joining.
+  useEffect(() => {
+    if (activeCall || callState === 'joining' || callState === 'joined') {
+      stopRingtoneInternal();
+    }
+  }, [activeCall, callState]);
 
   /* ── Subscribe to SDK call state ── */
   useEffect(() => {
@@ -429,17 +438,88 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, [playRingtone, stopRingtone]); // stable deps only — refs handle the rest
 
+  const visibleVoiceChannelIds = useMemo(() => {
+    const selectedServerId = state.selectedServerId;
+    if (!selectedServerId) return [] as string[];
+    return state.channels
+      .filter((ch) => ch.kind === 'voice' && ch.serverId === selectedServerId)
+      .map((ch) => ch.id);
+  }, [state.channels, state.selectedServerId]);
+
+  const syncVoicePresence = useCallback(async (channelIds: string[]) => {
+    if (!channelIds.length || !state.isAuthenticated) return;
+
+    const entries: Array<[string, string[] | null]> = await Promise.all(
+      channelIds.map(async (channelId) => {
+        try {
+          const res = await socketService.getVoiceChannelUsers(channelId);
+          if (!res || !res.success || !Array.isArray(res.userIds)) return [channelId, null];
+          return [channelId, res.userIds as string[]];
+        } catch {
+          return [channelId, null];
+        }
+      }),
+    );
+
+    setVoiceUsers((prev) => {
+      const next = { ...prev };
+      for (const [channelId, users] of entries) {
+        if (!users) continue;
+        next[channelId] = users;
+      }
+      return next;
+    });
+  }, [state.isAuthenticated]);
+
+  const scheduleSyncVoicePresence = useCallback((channelIds: string[], delayMs = 180, force = false) => {
+    const key = channelIds.join('|');
+    if (!force && key === lastVoiceSyncKeyRef.current) return;
+    lastVoiceSyncKeyRef.current = key;
+
+    if (voiceSyncTimerRef.current) {
+      clearTimeout(voiceSyncTimerRef.current);
+    }
+    voiceSyncTimerRef.current = setTimeout(() => {
+      syncVoicePresence(channelIds);
+    }, delayMs);
+  }, [syncVoicePresence]);
+
+  // Sync existing joined users whenever the visible voice channel list changes
+  useEffect(() => {
+    scheduleSyncVoicePresence(visibleVoiceChannelIds);
+  }, [visibleVoiceChannelIds, scheduleSyncVoicePresence]);
+
+  useEffect(() => {
+    return () => {
+      if (voiceSyncTimerRef.current) {
+        clearTimeout(voiceSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Re-sync snapshots after websocket reconnects
+  useEffect(() => {
+    const handleConnect = () => {
+      scheduleSyncVoicePresence(visibleVoiceChannelIds, 120, true);
+    };
+
+    socketService.on('connect', handleConnect);
+    return () => {
+      socketService.off('connect', handleConnect);
+    };
+  }, [visibleVoiceChannelIds, scheduleSyncVoicePresence]);
+
   /* ── Start DM call (with ringing) ── */
   const startDmCall = useCallback(
     async (callId: string, targetUserId: string, type: 'audio' | 'video', conversationId?: string) => {
       if (!clientRef.current || activeCallRef.current) return; // prevent duplicate calls
       try {
+        stopRingtone();
         const call = clientRef.current.call('default', callId);
         await call.join({ create: true });
 
         // Enable media devices so audio/video actually flows
         try { await call.microphone.enable(); } catch { /* permission denied */ }
-        if (type === 'video') { try { await call.camera.enable(); } catch { /* */ } }
 
         setActiveCall(call);
         setCallMode('dm');
@@ -466,6 +546,8 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Leave current call if any
       const currentCall = activeCallRef.current;
       if (currentCall) {
+        try { await currentCall.camera.disable(); } catch { /* camera may already be off */ }
+        try { await currentCall.screenShare.disable(); } catch { /* */ }
         try { await currentCall.leave(); } catch { /* */ }
         const currentVoice = voiceChannelRef.current;
         if (currentVoice) socketService.leaveVoiceChannel(currentVoice);
@@ -485,9 +567,15 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
         await call.getOrCreate();
         await call.join();
 
+        // Voice channels are audio-only. Force-disable camera/screen share on join.
+        try { await call.camera.disable(); } catch { /* permission or already disabled */ }
+        try { await call.screenShare.disable(); } catch { /* already disabled */ }
+
         // Enable microphone for voice channel
         try { await call.microphone.enable(); } catch { /* permission denied */ }
 
+        setCamMuted(true);
+        setScreenSharing(false);
         setActiveCall(call);
       } catch (err) {
         console.error('[Stream] failed to join voice channel:', err);
@@ -521,12 +609,12 @@ export const StreamVideoProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const incoming = incomingCallRef.current;
       if (!clientRef.current || !incoming) return;
       try {
+        stopRingtone();
         const call = clientRef.current.call('default', callId);
         await call.join();
 
         // Enable media devices so audio/video actually flows
         try { await call.microphone.enable(); } catch { /* permission denied */ }
-        if (incoming.callType === 'video') { try { await call.camera.enable(); } catch { /* */ } }
 
         setActiveCall(call);
         setCallMode('dm');

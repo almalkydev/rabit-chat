@@ -92,6 +92,8 @@ const AudioRenderer: React.FC<{ stream: MediaStream }> = ({ stream }) => {
   return <audio ref={ref} autoPlay playsInline />;
 };
 
+const SPEAKING_EDGE_HOLD_MS = 180;
+
 /** Speaking wave bars animation */
 const SpeakingWave: React.FC<{ className?: string; size?: 'sm' | 'md' }> = ({ className, size = 'md' }) => {
   const h = size === 'sm' ? 'h-2' : 'h-3';
@@ -99,9 +101,9 @@ const SpeakingWave: React.FC<{ className?: string; size?: 'sm' | 'md' }> = ({ cl
   const h3 = size === 'sm' ? 'h-1.5' : 'h-2';
   return (
     <div className={cn('flex items-end gap-[2px]', className)}>
-      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.6s_ease-in-out_infinite]', h)} />
-      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.6s_ease-in-out_infinite_0.15s]', h2)} />
-      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.6s_ease-in-out_infinite_0.3s]', h3)} />
+      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.35s_ease-in-out_infinite]', h)} />
+      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.35s_ease-in-out_infinite_0.08s]', h2)} />
+      <span className={cn('w-[3px] rounded-full bg-green-400 animate-[speaking_0.35s_ease-in-out_infinite_0.16s]', h3)} />
     </div>
   );
 };
@@ -126,7 +128,8 @@ const ReconnectingOverlay: React.FC = () => (
 const DraggableLocalVideo: React.FC<{
   participant: CallParticipant | undefined;
   camMuted: boolean;
-}> = ({ participant, camMuted }) => {
+  isSpeaking: boolean;
+}> = ({ participant, camMuted, isSpeaking }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -167,9 +170,9 @@ const DraggableLocalVideo: React.FC<{
     <div
       ref={containerRef}
       className={cn(
-        'fixed z-[310] w-[200px] h-[150px] rounded-2xl overflow-hidden shadow-2xl border-2 transition-shadow duration-200 select-none',
+        'fixed z-[310] w-[200px] h-[150px] rounded-2xl overflow-hidden shadow-2xl border-2 transition-shadow duration-100 select-none',
         dragging ? 'cursor-grabbing shadow-black/50 border-white/30' : 'cursor-grab border-white/10 hover:border-white/20',
-        participant.isSpeaking && 'border-green-500/60 shadow-green-500/20',
+        isSpeaking && 'border-green-500/60 shadow-green-500/20',
       )}
       style={{ left: pos.x, top: pos.y }}
       onPointerDown={handlePointerDown}
@@ -188,7 +191,7 @@ const DraggableLocalVideo: React.FC<{
       )}
       {/* Label */}
       <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-background/80 to-transparent px-3 py-1.5 flex items-center gap-1.5">
-        {participant.isSpeaking && <SpeakingWave size="sm" />}
+        {isSpeaking && <SpeakingWave size="sm" />}
         <span className="text-[10px] text-white/90 font-medium">You</span>
       </div>
     </div>
@@ -248,12 +251,12 @@ const DmCallControlBar: React.FC<{
             <button
               onClick={toggle}
               className={cn(
-                'size-12 rounded-2xl flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95',
+                'size-11 rounded-full flex items-center justify-center transition-all duration-100 hover:scale-105 active:scale-95 border',
                 danger
-                  ? 'bg-destructive text-destructive-foreground shadow-lg shadow-destructive/30'
+                  ? 'bg-destructive text-destructive-foreground border-destructive shadow-lg shadow-destructive/30'
                   : active
-                    ? 'bg-muted text-foreground hover:bg-muted/80'
-                    : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground',
+                    ? 'bg-card text-foreground border-border hover:bg-card/90'
+                    : 'bg-card/70 text-muted-foreground border-border hover:bg-card hover:text-foreground',
               )}
             >
               <Icon className="size-5" />
@@ -267,7 +270,7 @@ const DmCallControlBar: React.FC<{
         <TooltipTrigger asChild>
           <button
             onClick={onLeave}
-            className="size-12 rounded-2xl bg-red-600 hover:bg-red-500 text-white flex items-center justify-center transition-all duration-200 shadow-lg shadow-red-600/40 hover:scale-105 active:scale-95 ml-4"
+            className="size-11 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center transition-all duration-100 shadow-lg shadow-red-600/40 hover:scale-105 active:scale-95 ml-3"
           >
             <PhoneOff className="size-5" />
           </button>
@@ -278,113 +281,186 @@ const DmCallControlBar: React.FC<{
   );
 };
 
-/** Full-screen DM call layout (Google Teams style) */
-const DmFullScreenCall: React.FC<{
+/** Discord-style DM call dock (chat remains visible) */
+const DmDiscordCallDock: React.FC<{
   onLeave: () => void;
   callName: string;
 }> = ({ onLeave, callName }) => {
   const {
     callState, callDuration, callType, participants, participantCount,
-    camMuted, micMuted, screenSharing,
+    micMuted, camMuted, deafened, screenSharing,
+    toggleMic, toggleCam, toggleDeafen, toggleScreen,
   } = useStream();
 
-  const localParticipant = useMemo(() => participants.find(p => p.isLocal), [participants]);
   const remoteParticipants = useMemo(() => participants.filter(p => !p.isLocal), [participants]);
-  const mainRemote = remoteParticipants[0]; // Primary remote (1:1 call)
-  const screenSharer = useMemo(() => participants.find(p => !!p.screenShareStream), [participants]);
+  const mainRemote = remoteParticipants[0];
+  const [speakingUntil, setSpeakingUntil] = useState<Record<string, number>>({});
+  const [speakingNow, setSpeakingNow] = useState(Date.now());
 
-  const mainStream = screenSharer?.screenShareStream || mainRemote?.videoStream;
+  useEffect(() => {
+    const now = Date.now();
+    setSpeakingUntil((prev) => {
+      const next = { ...prev };
+
+      for (const p of participants) {
+        if (p.isSpeaking) {
+          next[p.sessionId] = now + SPEAKING_EDGE_HOLD_MS;
+        } else if ((next[p.sessionId] ?? 0) < now) {
+          delete next[p.sessionId];
+        }
+      }
+
+      const activeSessionIds = new Set(participants.map((p) => p.sessionId));
+      for (const sessionId of Object.keys(next)) {
+        if (!activeSessionIds.has(sessionId) || next[sessionId] < now - 1000) {
+          delete next[sessionId];
+        }
+      }
+
+      return next;
+    });
+  }, [participants]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSpeakingNow(Date.now()), 60);
+    return () => clearInterval(timer);
+  }, []);
+
+  const isParticipantSpeaking = useCallback((p?: CallParticipant) => {
+    if (!p) return false;
+    if (p.isSpeaking) return true;
+    return (speakingUntil[p.sessionId] ?? 0) > speakingNow;
+  }, [speakingUntil, speakingNow]);
+
+  const allParticipants = useMemo(() => {
+    const local = participants.find((p) => p.isLocal);
+    if (!local) return participants;
+    const others = participants.filter((p) => !p.isLocal);
+    return [local, ...others];
+  }, [participants]);
+
+  const mainStream = mainRemote?.videoStream;
   const mainHasVideo = !!mainStream;
   const mainInitials = mainRemote?.name?.slice(0, 2).toUpperCase() || '??';
-  const mainIsSpeaking = mainRemote?.isSpeaking ?? false;
+  const mainIsSpeaking = isParticipantSpeaking(mainRemote);
 
   return (
-    <div className="fixed inset-0 z-[300] animate-[call-fade-in_0.3s_ease-out] overflow-hidden bg-background">
+    <div className="fixed top-3 right-3 z-[300] w-[340px] rounded-xl border border-border bg-card/95 shadow-2xl backdrop-blur-sm overflow-hidden animate-[call-scale-in_0.18s_ease-out]">
       {/* Reconnecting overlay */}
       {callState === 'reconnecting' && <ReconnectingOverlay />}
 
-      {/* Top bar */}
-      <DmCallTopBar
-        callName={callName}
-        callDuration={callDuration}
-        participantCount={participantCount}
-        callState={callState}
-        isScreenSharing={!!screenSharer}
-      />
-
-      {/* ── Main content area ── */}
-      <div className="absolute inset-0">
-        {/* Hidden audio renderers for remote participants */}
+      {/* Hidden audio renderers for remote participants */}
+      <>
         {remoteParticipants.filter(p => p.audioStream).map(p => (
           <AudioRenderer key={`audio-${p.sessionId}`} stream={p.audioStream!} />
         ))}
+      </>
 
-        {/* Connecting / Loading state */}
-        {callState === 'joining' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 z-10">
-            <div className="size-10 border-2 border-muted border-t-primary rounded-full animate-spin" />
-            <span className="text-sm text-muted-foreground font-medium">Connecting to call...</span>
-          </div>
-        )}
-
-        {/* ── Screen share takes priority ── */}
-        {screenSharer?.screenShareStream ? (
-          <div className="absolute inset-0 flex items-center justify-center p-16 pt-20 pb-24">
-            <div className="relative w-full h-full rounded-2xl overflow-hidden bg-black shadow-2xl">
-              <VideoTile stream={screenSharer.screenShareStream} objectFit="contain" />
-              <Badge className="absolute top-3 left-3 gap-1.5 text-[10px] font-bold bg-red-500/90 text-white border-0">
-                <Monitor className="size-3" /> {screenSharer.name}'s screen
-              </Badge>
+      {/* Header */}
+      <div className="px-3 py-2 border-b border-border bg-card">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className={cn('size-2 rounded-full', callState === 'joined' ? 'bg-green-500 animate-pulse' : 'bg-amber-400 animate-pulse')} />
+              <p className="text-xs font-semibold truncate">{callName}</p>
             </div>
+            <p className="text-[10px] text-muted-foreground mt-0.5">
+              {callState === 'joined' ? fmtTime(callDuration) : callState === 'joining' ? 'Connecting...' : 'Calling...'}
+            </p>
           </div>
-        ) : mainHasVideo && mainRemote?.videoStream ? (
-          /* ── Remote participant video fills the screen ── */
-          <div className="absolute inset-0 animate-[call-scale-in_0.4s_ease-out]">
-            <VideoTile stream={mainRemote.videoStream} objectFit="cover" className="absolute inset-0" />
-            {/* Speaking glow border */}
-            {mainIsSpeaking && (
-              <div className="absolute inset-0 rounded-none ring-4 ring-green-500/40 ring-inset pointer-events-none animate-pulse" />
-            )}
-          </div>
-        ) : (
-          /* ── No video – show large avatar ── */
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <div className={cn(
-              'relative transition-all duration-300',
-              mainIsSpeaking && 'scale-105',
-            )}>
-              {/* Speaking glow */}
-              {mainIsSpeaking && (
-                <div className="absolute -inset-3 rounded-full bg-green-500/20 animate-[call-speaking-ring_1.5s_ease-in-out_infinite]" />
-              )}
-              <Avatar className={cn(
-                'size-32 ring-4 transition-all duration-300',
-                mainIsSpeaking ? 'ring-green-500' : 'ring-border',
-              )}>
-                {mainRemote?.image && <AvatarImage src={mainRemote.image} className="object-cover" />}
-                <AvatarFallback className="text-4xl font-bold bg-muted text-foreground">{mainInitials}</AvatarFallback>
-              </Avatar>
-            </div>
-            <p className="mt-4 text-lg font-semibold text-foreground">{mainRemote?.name || 'Waiting...'}</p>
-            {mainRemote && !mainRemote.audioStream && (
-              <div className="flex items-center gap-1.5 mt-2 text-red-400 text-xs font-medium">
-                <MicOff className="size-3" /> Muted
-              </div>
-            )}
-            {!mainRemote && callState === 'joined' && (
-              <p className="mt-2 text-sm text-muted-foreground">Waiting for the other person to join...</p>
-            )}
-          </div>
-        )}
+          <Badge className="h-5 px-1.5 text-[10px] gap-1 rounded-full">
+            <Users className="size-3" />
+            <span>{participantCount}</span>
+          </Badge>
+        </div>
       </div>
 
-      {/* ── Draggable local video PiP ── */}
-      {localParticipant && callState === 'joined' && (
-        <DraggableLocalVideo participant={localParticipant} camMuted={camMuted} />
-      )}
+      {/* Stage */}
+      <div className="p-3 border-b border-border bg-background/30">
+        <div className={cn(
+          'relative h-28 rounded-lg overflow-hidden border border-border bg-muted/50 flex items-center justify-center transition-all duration-100',
+          mainIsSpeaking && 'ring-2 ring-green-500/60',
+        )}>
+          {mainHasVideo && mainRemote?.videoStream ? (
+            <VideoTile stream={mainRemote.videoStream} objectFit="cover" className="absolute inset-0" />
+          ) : (
+            <>
+              <Avatar className={cn('size-16 ring-2 transition-all duration-100', mainIsSpeaking ? 'ring-green-500' : 'ring-border')}>
+                {mainRemote?.image && <AvatarImage src={mainRemote.image} className="object-cover" />}
+                <AvatarFallback className="text-xl font-bold bg-muted text-foreground">{mainInitials}</AvatarFallback>
+              </Avatar>
+              <div className="absolute bottom-2 left-0 right-0 text-center">
+                <p className="text-[11px] font-medium">{mainRemote?.name || 'Waiting...'}</p>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
 
-      {/* ── Bottom control bar ── */}
-      <DmCallControlBar onLeave={onLeave} />
+      {/* Connected users (Discord-style list at top-right call panel) */}
+      <div className="px-3 py-2 border-b border-border max-h-28 overflow-y-auto bg-card/70">
+        <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1.5">Connected</p>
+        <div className="space-y-1">
+          {allParticipants.map((p) => {
+            const speaking = isParticipantSpeaking(p);
+            const initials = p.name.slice(0, 2).toUpperCase();
+            return (
+              <div key={p.sessionId} className="flex items-center gap-2 text-xs">
+                <Avatar className={cn('size-6 ring-2 transition-all duration-100', speaking ? 'ring-green-500' : 'ring-transparent')}>
+                  {p.image && <AvatarImage src={p.image} className="object-cover" />}
+                  <AvatarFallback className="text-[10px] font-bold">{initials}</AvatarFallback>
+                </Avatar>
+                <span className={cn('truncate flex-1', speaking && 'text-green-400')}>{p.isLocal ? 'You' : p.name}</span>
+                {speaking && <SpeakingWave size="sm" />}
+                {!p.audioStream && <MicOff className="size-3 text-muted-foreground" />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="px-3 py-2 bg-card">
+        <div className="flex items-center justify-center gap-2">
+          <button
+            onClick={toggleMic}
+            className={cn('size-9 rounded-full border flex items-center justify-center transition-all duration-100', micMuted ? 'bg-destructive text-destructive-foreground border-destructive' : 'bg-background hover:bg-muted border-border')}
+            title={micMuted ? 'Unmute' : 'Mute'}
+          >
+            {micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+          </button>
+          <button
+            onClick={toggleCam}
+            className={cn('size-9 rounded-full border flex items-center justify-center transition-all duration-100', camMuted ? 'bg-muted/60 text-muted-foreground border-border' : 'bg-background hover:bg-muted border-border')}
+            title={camMuted ? 'Camera On' : 'Camera Off'}
+          >
+            {camMuted ? <VideoOff className="size-4" /> : <Video className="size-4" />}
+          </button>
+          <button
+            onClick={toggleDeafen}
+            className={cn('size-9 rounded-full border flex items-center justify-center transition-all duration-100', deafened ? 'bg-destructive text-destructive-foreground border-destructive' : 'bg-background hover:bg-muted border-border')}
+            title={deafened ? 'Undeafen' : 'Deafen'}
+          >
+            {deafened ? <HeadphoneOff className="size-4" /> : <Headphones className="size-4" />}
+          </button>
+          {callType === 'video' && (
+            <button
+              onClick={toggleScreen}
+              className={cn('size-9 rounded-full border flex items-center justify-center transition-all duration-100', screenSharing ? 'bg-green-600 text-white border-green-600' : 'bg-background hover:bg-muted border-border')}
+              title={screenSharing ? 'Stop Sharing' : 'Share Screen'}
+            >
+              {screenSharing ? <MonitorOff className="size-4" /> : <Monitor className="size-4" />}
+            </button>
+          )}
+          <button
+            onClick={onLeave}
+            className="size-9 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center transition-all duration-100"
+            title="Leave Call"
+          >
+            <PhoneOff className="size-4" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 };
@@ -433,7 +509,7 @@ const IncomingCallModal: React.FC<{
             Incoming {info.callType === 'video' ? 'Video' : 'Voice'} Call…
           </p>
         </div>
-
+--
         {/* Accept / Reject */}
         <div className="flex items-center gap-10 pt-3">
           <div className="flex flex-col items-center gap-2">
@@ -513,9 +589,9 @@ const VoiceCallUI: React.FC = () => {
         <IncomingCallModal info={incomingCall} onAccept={handleAccept} onReject={handleReject} />
       )}
 
-      {/* ── DM Full-screen call (Discord style) ── */}
+      {/* ── DM Discord-style dock call (chat stays visible) ── */}
       {inCall && callMode === 'dm' && (
-        <DmFullScreenCall onLeave={handleLeave} callName={dmCallName} />
+        <DmDiscordCallDock onLeave={handleLeave} callName={dmCallName} />
       )}
 
       {/* ── Hidden audio renderers for server voice calls ── */}

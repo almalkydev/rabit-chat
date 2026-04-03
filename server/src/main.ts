@@ -6,24 +6,53 @@ import helmet from 'helmet';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { ApiResponseInterceptor } from './common/interceptors/api-response.interceptor';
+import { EnvironmentConfig } from './config/environment.config';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
+  
+  // Validate environment configuration
+  const envErrors = EnvironmentConfig.validate();
+  if (envErrors.length > 0) {
+    logger.error(`Environment validation errors: ${envErrors.join(', ')}`);
+    process.exit(1);
+  }
+
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
+  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
 
-  // Security headers
+  // Harden Express defaults for production deployments behind managed proxies.
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.disable('x-powered-by');
+  if (nodeEnv === 'production') {
+    expressApp.set('trust proxy', 1);
+  }
+
+  // Security headers with enterprise-grade settings
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       contentSecurityPolicy: false,
+      hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+      frameguard: { action: 'deny' },
+      xssFilter: true,
+      noSniff: true,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }),
   );
 
-  // CORS
+  // CORS with environment-based configuration
+  const corsOrigin = configService.get<string>('CORS_ORIGIN', 'http://localhost:3000');
   app.enableCors({
-    origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+    origin: corsOrigin.split(',').map(o => o.trim()),
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['X-Request-Id', 'X-Response-Time'],
+    maxAge: 3600,
   });
 
   // Global validation pipe — strips unknown fields & transforms types
@@ -33,13 +62,20 @@ async function bootstrap(): Promise<void> {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      errorHttpStatusCode: 422, // Unprocessable Entity for validation errors
     }),
   );
+
+  // Global error filter for standardized error responses
+  app.useGlobalFilters(new HttpExceptionFilter());
+
+  // Global interceptor for standardized API responses
+  app.useGlobalInterceptors(new ApiResponseInterceptor());
 
   // All HTTP routes prefixed with /api
   app.setGlobalPrefix('api');
 
-  // WebSocket adapter (Socket.IO)
+  // WebSocket adapter (Socket.IO) with enterprise settings
   app.useWebSocketAdapter(new IoAdapter(app));
 
   // Ensure upload directory exists
@@ -58,8 +94,16 @@ async function bootstrap(): Promise<void> {
   }
 
   const port = configService.get<number>('PORT', 3001);
+  
   await app.listen(port);
-  logger.log(`Server running on http://localhost:${port}`);
+  logger.log(`🚀 Server running on http://localhost:${port}`);
+  logger.log(`📊 Health check: http://localhost:${port}/api/health`);
+  logger.log(`🔧 Environment: ${nodeEnv}`);
+  logger.log(`📦 Version: ${EnvironmentConfig.APP_VERSION}`);
 }
 
-bootstrap();
+bootstrap().catch((err: any) => {
+  const logger = new Logger('Bootstrap');
+  logger.error('Failed to start server', err);
+  process.exit(1);
+});

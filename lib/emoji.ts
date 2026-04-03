@@ -74,28 +74,41 @@ export function isEmoji(char: string): boolean {
  */
 export function segmentEmojis(text: string): Array<{ type: 'text' | 'emoji'; value: string }> {
   const segments: Array<{ type: 'text' | 'emoji'; value: string }> = [];
-  
-  // Extended emoji regex that captures emoji sequences
-  const emojiRegex = /(\p{Emoji_Presentation}|\p{Emoji}\uFE0F|\p{Extended_Pictographic})/gu;
-  
+
+  const looksLikeEmoji = (value: string): boolean => {
+    return /(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator}|\u200D|\uFE0F)/u.test(value);
+  };
+
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    for (const part of segmenter.segment(text)) {
+      const value = part.segment;
+      segments.push({
+        type: looksLikeEmoji(value) ? 'emoji' : 'text',
+        value,
+      });
+    }
+    return segments;
+  }
+
+  // Fallback for environments without Intl.Segmenter
+  const emojiRegex = /(\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Emoji}\uFE0F|\p{Extended_Pictographic})/gu;
+
   let lastIndex = 0;
   let match: RegExpExecArray | null;
-  
+
   while ((match = emojiRegex.exec(text)) !== null) {
-    // Add text before emoji
     if (match.index > lastIndex) {
       segments.push({ type: 'text', value: text.slice(lastIndex, match.index) });
     }
-    // Add emoji
     segments.push({ type: 'emoji', value: match[0] });
     lastIndex = match.index + match[0].length;
   }
-  
-  // Add remaining text
+
   if (lastIndex < text.length) {
     segments.push({ type: 'text', value: text.slice(lastIndex) });
   }
-  
+
   return segments;
 }
 

@@ -1,10 +1,11 @@
 ﻿import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../contexts/AppContext';
-import type { ConversationPreview, Channel, Category } from '../types';
+import type { ConversationPreview, Channel, Category, User as AppUser } from '../types';
 import { P, ALL_PERMISSIONS, permFromStr, computePerms, hasPerm } from '../types';
 import { api } from '../services/api';
 import { cn } from '@/lib/utils';
 import { getBannerStyle } from '@/lib/utils';
+import { formatUsername } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,6 +102,7 @@ const WorkspaceSidebar: React.FC = () => {
 
   /* ── Categories ── */
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState('');
@@ -111,6 +113,58 @@ const WorkspaceSidebar: React.FC = () => {
   const isGroupView = !!selectedServer;
 
   const { voiceUsers, joinVoiceChannel: joinVoiceChannelCall, inCall, voiceChannelId: currentVoiceChannelId, micMuted, deafened, toggleMic, toggleDeafen, callMode } = useStream();
+  const [voiceUserDirectory, setVoiceUserDirectory] = useState<Record<string, AppUser>>({});
+
+  useEffect(() => {
+    if (!selectedServer) return;
+
+    const serverUserMap = new Map<string, AppUser>();
+    for (const m of selectedServer.members || []) {
+      if (m?.user?.id) {
+        serverUserMap.set(m.user.id, m.user as AppUser);
+      }
+    }
+
+    const visibleVoiceIds = state.channels
+      .filter((c) => c.serverId === selectedServer.id && c.kind === 'voice')
+      .map((c) => c.id);
+    const userIds = new Set<string>();
+    for (const chId of visibleVoiceIds) {
+      for (const uid of voiceUsers[chId] || []) {
+        userIds.add(uid);
+      }
+    }
+
+    const missing = Array.from(userIds).filter((uid) => !serverUserMap.has(uid) && !voiceUserDirectory[uid]);
+    if (!missing.length) return;
+
+    let cancelled = false;
+    (async () => {
+      const results = await Promise.all(
+        missing.map(async (uid) => {
+          try {
+            const u = await api.getUser(uid);
+            return u as AppUser;
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      if (cancelled) return;
+      setVoiceUserDirectory((prev) => {
+        const next = { ...prev };
+        for (const u of results) {
+          if (u?.id) next[u.id] = u;
+        }
+        return next;
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedServer, state.channels, voiceUsers, voiceUserDirectory]);
 
   /* Admin / Owner check using new permission bitfield system */
   const isServerOwner = useMemo(() => isGroupView && user?.id === selectedServer?.ownerId, [isGroupView, user?.id, selectedServer?.ownerId]);
@@ -149,16 +203,29 @@ const WorkspaceSidebar: React.FC = () => {
   const categoryCache = useRef<Record<string, Category[]>>({});
 
   const loadCategories = useCallback(async () => {
-    if (!selectedServerId) { setCategories([]); return; }
+    if (!selectedServerId) {
+      setCategories([]);
+      setCategoriesLoading(false);
+      return;
+    }
     // Use cache immediately to avoid flicker
     if (categoryCache.current[selectedServerId]) {
       setCategories(categoryCache.current[selectedServerId]);
+      setCategoriesLoading(false);
+      return;
     }
+
+    setCategories([]);
+    setCategoriesLoading(true);
     try {
       const cats = await api.getCategories(selectedServerId);
       categoryCache.current[selectedServerId] = cats;
       setCategories(cats);
-    } catch { if (!categoryCache.current[selectedServerId]) setCategories([]); }
+    } catch {
+      if (!categoryCache.current[selectedServerId]) setCategories([]);
+    } finally {
+      setCategoriesLoading(false);
+    }
   }, [selectedServerId]);
 
   useEffect(() => { loadCategories(); }, [loadCategories]);
@@ -180,6 +247,8 @@ const WorkspaceSidebar: React.FC = () => {
     }
     return map;
   }, [filteredChannels, categories]);
+
+  const showChannelsSkeleton = isGroupView && channelsOpen && (state.channelsLoading || categoriesLoading);
 
   const toggleCat = useCallback((catId: string) => {
     setCollapsedCats((prev) => {
@@ -508,6 +577,10 @@ const WorkspaceSidebar: React.FC = () => {
               />
               {channelsOpen && (
                 <div className="mt-0.5">
+                  {showChannelsSkeleton ? (
+                    <ChannelListSkeleton />
+                  ) : (
+                    <>
                   {/* Uncategorized channels */}
                   {channelsByCategory['uncategorized']?.map((ch) => (
                     <div
@@ -540,6 +613,11 @@ const WorkspaceSidebar: React.FC = () => {
                       }}
                       voiceUserIds={voiceUsers[ch.id]}
                       serverMembers={selectedServer?.members}
+                      fallbackUsers={voiceUserDirectory}
+                      onVoiceUserClick={(u, e) => {
+                        setViewProfilePos({ x: e.clientX, y: e.clientY });
+                        setViewProfileUser(u);
+                      }}
                     />
                     </div>
                   ))}
@@ -625,6 +703,11 @@ const WorkspaceSidebar: React.FC = () => {
                             }}
                             voiceUserIds={voiceUsers[ch.id]}
                             serverMembers={selectedServer?.members}
+                            fallbackUsers={voiceUserDirectory}
+                            onVoiceUserClick={(u, e) => {
+                              setViewProfilePos({ x: e.clientX, y: e.clientY });
+                              setViewProfileUser(u);
+                            }}
                           />
                           </div>
                         ))}
@@ -636,6 +719,8 @@ const WorkspaceSidebar: React.FC = () => {
                   })}
 
                   {filteredChannels.length === 0 && categories.length === 0 && <p className="px-4 py-2 text-xs text-sidebar-foreground/40">No channels yet</p>}
+                    </>
+                  )}
                 </div>
               )}
             </>
@@ -677,10 +762,12 @@ const WorkspaceSidebar: React.FC = () => {
 
       {/* New DM overlay */}
       {newDmOpen && (
-        <div className="absolute inset-0 bg-sidebar z-50 flex flex-col" style={{ width: 240 }}>
+        <div className="absolute inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-sidebar-border bg-sidebar shadow-2xl">
           <div className="h-[49px] px-4 flex items-center justify-between border-b border-sidebar-border">
             <span className="text-sm font-semibold">New Message</span>
-            <Button variant="ghost" size="icon" className="size-7 text-sidebar-foreground/60 hover:text-sidebar-foreground" onClick={() => { setNewDmOpen(false); setUserSearch(''); }}></Button>
+            <Button variant="ghost" size="icon" className="size-7 text-sidebar-foreground/60 hover:text-sidebar-foreground" onClick={() => { setNewDmOpen(false); setUserSearch(''); }}>
+              <X className="size-4" />
+            </Button>
           </div>
           <div className="px-3 py-2">
             <Input className="h-8 rounded-md bg-sidebar-accent/50 border-0 text-xs" placeholder="Search people..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} autoFocus />
@@ -691,7 +778,7 @@ const WorkspaceSidebar: React.FC = () => {
                 <Avatar className="size-6"><AvatarFallback className="text-[9px] font-bold" style={{ backgroundColor: u.avatarColor, color: u.textColor }}>{u.avatarInitials}</AvatarFallback></Avatar>
                 <div className="text-left min-w-0">
                   <p className="text-xs font-medium truncate">{u.name}</p>
-                  <p className="text-[10px] text-sidebar-foreground/50 truncate">{u.username}</p>
+                  <p className="text-[10px] text-sidebar-foreground/50 truncate">{formatUsername(u.username, u.name)}</p>
                 </div>
               </button>
             ))}
@@ -714,7 +801,7 @@ const WorkspaceSidebar: React.FC = () => {
           <AvatarFallback className="text-xs font-bold" style={{ backgroundColor: user?.avatarColor, color: user?.textColor }}>{user?.avatarInitials}</AvatarFallback>
         </Avatar>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold truncate">{user?.name}</p>
+          <p className="text-xs font-semibold truncate">{user?.name || formatUsername(user?.username, user?.name)}</p>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="flex items-center gap-1 hover:opacity-80 transition-opacity">
@@ -1019,6 +1106,21 @@ const SectionHeader: React.FC<{ label: string; open: boolean; onToggle: () => vo
   </div>
 ));
 
+/* -- Channel List Skeleton -- */
+const ChannelListSkeleton: React.FC = () => (
+  <div className="px-3 py-1 space-y-2 animate-in fade-in duration-150" aria-hidden="true">
+    {Array.from({ length: 8 }).map((_, index) => (
+      <div key={index} className="flex items-center gap-2 px-1">
+        <div className="size-3.5 rounded-sm bg-sidebar-accent/60 animate-pulse shrink-0" />
+        <div
+          className="h-3 rounded-full bg-sidebar-accent/60 animate-pulse"
+          style={{ width: `${56 + ((index * 11) % 30)}%` }}
+        />
+      </div>
+    ))}
+  </div>
+);
+
 /* -- Channel Item -- */
 const ChannelItem: React.FC<{
   ch: Channel;
@@ -1028,17 +1130,20 @@ const ChannelItem: React.FC<{
   onContextMenu: (e: React.MouseEvent) => void;
   voiceUserIds?: string[];
   serverMembers?: any[];
+  fallbackUsers?: Record<string, AppUser>;
+  onVoiceUserClick?: (user: AppUser, e: React.MouseEvent) => void;
   locked?: boolean;
-}> = React.memo(({ ch, active, unread, onClick, onContextMenu, voiceUserIds, serverMembers, locked = false }) => {
+}> = React.memo(({ ch, active, unread, onClick, onContextMenu, voiceUserIds, serverMembers, fallbackUsers, onVoiceUserClick, locked = false }) => {
   const { participants, voiceChannelId } = useStream();
   const isVoice = ch.kind === 'voice';
   const voiceUsers = useMemo(() => {
-    if (!isVoice || !voiceUserIds?.length || !serverMembers?.length) return [];
+    if (!isVoice || !voiceUserIds?.length) return [];
     return voiceUserIds.map((uid) => {
-      const member = serverMembers.find((m: any) => m.userId === uid || m.user?.id === uid);
-      return member?.user || { id: uid, name: 'User', avatarInitials: 'U', avatarColor: '#5865f2', textColor: '#fff' };
+      const member = serverMembers?.find((m: any) => m.userId === uid || m.user?.id === uid);
+      const fallback = fallbackUsers?.[uid];
+      return (member?.user || fallback || { id: uid, name: 'User', avatarInitials: 'U', avatarColor: '#5865f2', textColor: '#fff' }) as AppUser;
     });
-  }, [isVoice, voiceUserIds, serverMembers]);
+  }, [isVoice, voiceUserIds, serverMembers, fallbackUsers]);
 
   return (
     <div>
@@ -1070,7 +1175,11 @@ const ChannelItem: React.FC<{
             const isSpeaking = participant?.isSpeaking ?? false;
             const isMuted = participant ? !participant.audioStream : false;
             return (
-              <div key={u.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent/50 transition-colors cursor-pointer">
+              <div
+                key={u.id}
+                className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent/50 transition-colors cursor-pointer"
+                onClick={(e) => onVoiceUserClick?.(u as AppUser, e)}
+              >
                 <Avatar className={cn("size-6 transition-all duration-200", isSpeaking ? "ring-2 ring-green-500 ring-offset-1 ring-offset-sidebar" : "")}>
                   {u.avatarUrl && <AvatarImage src={u.avatarUrl} />}
                   <AvatarFallback

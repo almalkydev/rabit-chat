@@ -20,6 +20,7 @@ export interface User {
   lastSeen?: string;
   doNotDisturb?: boolean;
   dndUntil?: string;
+  isSystemAdmin?: boolean;
 }
 
 export interface Reaction {

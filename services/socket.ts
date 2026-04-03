@@ -13,7 +13,9 @@ class SocketService {
     const token = api.getToken();
     if (!token || this.socket?.connected) return;
 
-    this.socket = io('/', {
+    const socketUrl = (import.meta as any).env?.VITE_SOCKET_URL || '/';
+
+    this.socket = io(socketUrl, {
       auth: { token },
       transports: ['websocket', 'polling'],
     });

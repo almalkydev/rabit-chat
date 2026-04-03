@@ -19,3 +19,18 @@ export function getBannerStyle(bannerColor?: string | null): React.CSSProperties
   // Otherwise (e.g. Tailwind class), use default
   return { backgroundColor: '#3b82f6' };
 }
+
+export function formatUsername(username?: string | null, fallbackName?: string | null): string {
+  const normalized = username?.trim();
+  if (normalized) {
+    return normalized.startsWith('@') ? normalized : `@${normalized}`;
+  }
+
+  const fallback = fallbackName?.trim();
+  if (fallback) {
+    const slug = fallback.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    return slug ? `@${slug}` : '@user';
+  }
+
+  return '@user';
+}

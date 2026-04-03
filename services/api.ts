@@ -3,7 +3,7 @@
  * All requests automatically attach the stored JWT.
  */
 
-const API_BASE = '/api';
+const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '/api';
 
 class ApiService {
   private token: string | null = null;
@@ -75,6 +75,15 @@ class ApiService {
     return result;
   }
 
+  async googleAuth(idToken: string) {
+    const result = await this.request<{ user: any; token: string }>(
+      '/auth/google',
+      { method: 'POST', body: JSON.stringify({ idToken }) },
+    );
+    this.setToken(result.token);
+    return result;
+  }
+
   async getMe() {
     return this.request<any>('/auth/me');
   }
@@ -98,6 +107,27 @@ class ApiService {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
+  }
+
+  async deleteUser(id: string) {
+    return this.request<{ deletedUserId: string }>(`/users/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getAdminAnalytics() {
+    return this.request<{
+      totalUsers: number;
+      usersCreatedLast7Days: number;
+      usersCreatedLast30Days: number;
+      recentUsers: Array<{
+        id: string;
+        name: string;
+        email: string;
+        username: string;
+        createdAt: string;
+      }>;
+    }>('/users/admin/analytics');
   }
 
   /* ── Channels ── */

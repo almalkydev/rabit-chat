@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import rabbitLogo from './logo/rabbitlogo.png';
 
 const AuthScreen: React.FC = () => {
-  const { login, register } = useApp();
+  const { login, loginWithGoogle, register } = useApp();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,8 +18,66 @@ const AuthScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const googleButtonRef = useRef<HTMLDivElement | null>(null);
 
   const isLogin = mode === 'login';
+  const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID as string | undefined;
+
+  useEffect(() => {
+    if (!googleClientId || !googleButtonRef.current) return;
+
+    const loadAndRenderButton = () => {
+      const google = (window as any).google;
+      if (!google?.accounts?.id || !googleButtonRef.current) return;
+
+      google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (response: any) => {
+          if (!response?.credential) {
+            setError('Google authentication failed. Please try again.');
+            return;
+          }
+
+          setError('');
+          setBusy(true);
+          try {
+            await loginWithGoogle(response.credential);
+          } catch (err: any) {
+            setError(err.message || 'Google authentication failed');
+          } finally {
+            setBusy(false);
+          }
+        },
+      });
+
+      googleButtonRef.current.innerHTML = '';
+      google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: 'outline',
+        size: 'large',
+        text: isLogin ? 'signin_with' : 'signup_with',
+        shape: 'pill',
+        width: 320,
+      });
+    };
+
+    const existing = document.querySelector('script[data-google-gsi="true"]') as HTMLScriptElement | null;
+    if (existing) {
+      if ((window as any).google?.accounts?.id) {
+        loadAndRenderButton();
+      } else {
+        existing.addEventListener('load', loadAndRenderButton, { once: true });
+      }
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.googleGsi = 'true';
+    script.onload = loadAndRenderButton;
+    document.head.appendChild(script);
+  }, [googleClientId, isLogin, loginWithGoogle]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +139,7 @@ const AuthScreen: React.FC = () => {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="h-11 rounded-xl bg-muted/50 border-border"
-                    placeholder="John Doe"
+
                     required={!isLogin}
                     minLength={2}
                   />
@@ -135,7 +193,7 @@ const AuthScreen: React.FC = () => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="h-11 rounded-xl bg-muted/50 border-border"
-                    placeholder="+1 234 567 8900"
+                    placeholder="+968 71234567"
                   />
                 </div>
               )}
@@ -156,6 +214,22 @@ const AuthScreen: React.FC = () => {
                   'Create account'
                 )}
               </Button>
+
+              {googleClientId ? (
+                <>
+                  <div className="relative py-2">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-border/60" />
+                    </div>
+                    <div className="relative flex justify-center text-[11px] uppercase tracking-wide">
+                      <span className="bg-card px-2 text-muted-foreground">or continue with</span>
+                    </div>
+                  </div>
+                  <div className="flex justify-center">
+                    <div ref={googleButtonRef} className="min-h-10" />
+                  </div>
+                </>
+              ) : null}
             </form>
 
             <div className="mt-6 text-center">

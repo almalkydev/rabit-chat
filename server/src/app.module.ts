@@ -15,13 +15,26 @@ import { FilesModule } from './files/files.module';
 import { DebugModule } from './debug/debug.module';
 import { FriendsModule } from './friends/friends.module';
 import { StreamModule } from './stream/stream.module';
+import { HealthController } from './health/health.controller';
+import { EnvironmentConfig } from './config/environment.config';
 
 const isDev = process.env.NODE_ENV !== 'production';
+const logSqlQueries = process.env.LOG_SQL_QUERIES === 'true';
 
 @Module({
   imports: [
     // Global config from .env
-    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
+    ConfigModule.forRoot({ 
+      isGlobal: true, 
+      envFilePath: '.env',
+      validate: (env: Record<string, unknown>) => {
+        const errors = EnvironmentConfig.validate();
+        if (errors.length > 0) {
+          throw new Error(`Config validation errors: ${errors.join(', ')}`);
+        }
+        return env;
+      },
+    }),
 
     // SQLite database via TypeORM
     TypeOrmModule.forRootAsync({
@@ -32,15 +45,29 @@ const isDev = process.env.NODE_ENV !== 'production';
         database: config.get<string>('DATABASE_PATH', './data/chat.db'),
         entities: [join(__dirname, '**', '*.entity.{ts,js}')],
         synchronize: isDev, // only sync in development
-        logging: false,
+        logging: logSqlQueries ? ['query', 'error'] : ['error'],
+        subscribers: [],
+        migrations: [],
       }),
     }),
 
-    // Rate limiting — 10 req/s short burst, 100 req/min sustained
-    ThrottlerModule.forRoot([
-      { name: 'short', ttl: 1000, limit: 10 },
-      { name: 'long', ttl: 60000, limit: 100 },
-    ]),
+    // Rate limiting — configurable from environment
+    ThrottlerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => [
+        {
+          name: 'short',
+          ttl: config.get<number>('RATE_LIMIT_SHORT_TTL', 1000),
+          limit: config.get<number>('RATE_LIMIT_SHORT_LIMIT', 10),
+        },
+        {
+          name: 'long',
+          ttl: config.get<number>('RATE_LIMIT_LONG_TTL', 60000),
+          limit: config.get<number>('RATE_LIMIT_LONG_LIMIT', 100),
+        },
+      ],
+    }),
 
     // Serve uploaded files statically
     ServeStaticModule.forRootAsync({
@@ -68,9 +95,12 @@ const isDev = process.env.NODE_ENV !== 'production';
     FriendsModule,
     StreamModule,
   ],
+  controllers: [HealthController],
   providers: [
-    // Apply rate limiting globally
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Apply rate limiting globally if enabled
+    ...(EnvironmentConfig.FEATURE_RATE_LIMITING
+      ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }]
+      : []),
   ],
 })
 export class AppModule {}
