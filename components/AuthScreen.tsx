@@ -22,6 +22,7 @@ const AuthScreen: React.FC = () => {
 
   const isLogin = mode === 'login';
   const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const googleEnvReady = Boolean(googleClientId);
 
   useEffect(() => {
     if (!googleClientId || !googleButtonRef.current) return;
@@ -229,7 +230,11 @@ const AuthScreen: React.FC = () => {
                     <div ref={googleButtonRef} className="min-h-10" />
                   </div>
                 </>
-              ) : null}
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/70 px-3 py-3 text-center text-xs text-muted-foreground">
+                  Google sign-in is not configured in the frontend env.
+                </div>
+              )}
             </form>
 
             <div className="mt-6 text-center">
