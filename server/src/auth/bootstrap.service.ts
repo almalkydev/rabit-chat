@@ -80,7 +80,6 @@ export class SystemBootstrapService implements OnModuleInit {
         bio: 'System administrator account',
         phone: '',
         status: 'offline',
-        isSystemAdmin: true,
       });
       admin = await this.userRepo.save(admin);
       this.logger.log(`Created system admin account (${ADMIN_EMAIL})`);
