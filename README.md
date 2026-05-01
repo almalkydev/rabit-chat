@@ -1,3 +1,61 @@
+# Rabit Chat Backend
+
+NestJS + SQLite backend for Rabit Chat, packaged for Dokploy and other container deployments.
+
+## What this repo contains
+
+- NestJS API in `server/`
+- SQLite persistence with a volume-friendly default database path
+- Production Dockerfile at the repo root
+- Root `.env.example` for deployment values
+
+## Production defaults
+
+Use these values for Dokploy or any container host:
+
+```env
+NODE_ENV=production
+PORT=3001
+DATABASE_PATH=/data/chat.db
+DATABASE_SYNC=true
+JWT_SECRET=replace-with-a-strong-secret
+CORS_ORIGIN=http://79.76.124.229,https://79.76.124.229
+UPLOAD_DIR=/data/uploads
+FEATURE_RATE_LIMITING=true
+FEATURE_FILE_UPLOAD=true
+FEATURE_VOICE_CALLS=false
+LOG_LEVEL=info
+LOG_FORMAT=json
+```
+
+## Run locally
+
+```bash
+cd server
+npm install
+npm run start:dev
+```
+
+The API listens on `http://localhost:3001` and exposes health checks at `/api/health`.
+
+## Build for production
+
+```bash
+docker build -t rabit-chat-backend .
+docker run -p 3001:3001 -v rabit-data:/data -e JWT_SECRET=replace-with-a-strong-secret rabit-chat-backend
+```
+
+## Dokploy notes
+
+- Point Dokploy at the repo root so it picks up the root `Dockerfile`.
+- Mount a persistent volume at `/data`.
+- Set `DATABASE_PATH=/data/chat.db` and `UPLOAD_DIR=/data/uploads`.
+- Set `CORS_ORIGIN` to the real frontend URL before going live.
+
+## Health checks
+
+- `GET /api/health`
+- `GET /`
 
 # Rabit Chat - Enterprise-Ready Chat Application
 

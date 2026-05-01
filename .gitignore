@@ -38,6 +38,7 @@ Thumbs.db
 server/data/
 server/uploads/
 server/dist/
+*.tsbuildinfo
 
 # Workspace file (optional, remove if you want to share it)
 *.code-workspace

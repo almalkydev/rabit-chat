@@ -55,7 +55,10 @@ async function bootstrap(): Promise<void> {
   );
 
   // CORS with environment-based configuration
-  const corsOrigin = configService.get<string>('CORS_ORIGIN', 'http://localhost:3000');
+  const corsOrigin = configService.get<string>(
+    'CORS_ORIGIN',
+    'http://79.76.124.229,https://79.76.124.229,http://localhost:3000',
+  );
   const configuredOrigins = corsOrigin
     .split(',')
     .map((o) => o.trim())
@@ -131,7 +134,7 @@ async function bootstrap(): Promise<void> {
 
   const port = configService.get<number>('PORT', 3001);
   
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
   logger.log(`🚀 Server running on http://localhost:${port}`);
   logger.log(`📊 Health check: http://localhost:${port}/api/health`);
   logger.log(`🔧 Environment: ${nodeEnv}`);

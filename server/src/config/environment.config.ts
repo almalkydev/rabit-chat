@@ -20,7 +20,8 @@ export class EnvironmentConfig {
   static readonly BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '10');
 
   // CORS
-  static readonly CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
+  static readonly CORS_ORIGIN =
+    process.env.CORS_ORIGIN || 'http://79.76.124.229,https://79.76.124.229,http://localhost:3000';
 
   // Upload
   static readonly UPLOAD_DIR = process.env.UPLOAD_DIR || './uploads';
@@ -41,7 +42,7 @@ export class EnvironmentConfig {
   // Feature flags
   static readonly FEATURE_RATE_LIMITING = process.env.FEATURE_RATE_LIMITING !== 'false';
   static readonly FEATURE_FILE_UPLOAD = process.env.FEATURE_FILE_UPLOAD !== 'false';
-  static readonly FEATURE_VOICE_CALLS = process.env.FEATURE_VOICE_CALLS !== 'false';
+  static readonly FEATURE_VOICE_CALLS = process.env.FEATURE_VOICE_CALLS === 'true';
 
   // Rate limiting
   static readonly RATE_LIMIT_SHORT_TTL = parseInt(process.env.RATE_LIMIT_SHORT_TTL || '1000');

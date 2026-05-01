@@ -34,7 +34,7 @@ function resolveDatabaseSync(config: ConfigService): boolean {
     // Global config from .env
     ConfigModule.forRoot({ 
       isGlobal: true, 
-      envFilePath: '.env',
+      envFilePath: ['.env', '../.env'],
       validate: (env: Record<string, unknown>) => {
         const errors = EnvironmentConfig.validate();
         if (errors.length > 0) {
